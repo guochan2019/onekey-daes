@@ -1,0 +1,150 @@
+# onekey-daes — DaeStudio 一键安装脚本（项目记忆）
+
+> 版本：**v1.0.0**（2026-11-29）
+> 仓库：https://github.com/guochan2019/onekey-daes
+> 脚本：`onekey-daes.sh`
+> 目标项目：[skylink9119/DaeStudio](https://github.com/skylink9119/DaeStudio)（MIT，Go 单二进制，二进制名 `daed-next`）
+> 定位：`daed` 已归档（2026-09-24，末版 v2.1.1）后的接替面板，直接管理 dae 内核。
+
+## 一、为什么需要它
+
+| 项目 | 状态 |
+|---|---|
+| `daeuniverse/dae`（内核） | 活跃，AGPL-3.0，最新 v2.1.3（2026-11-21） |
+| `daeuniverse/daed`（旧面板） | **已归档**，不再适配新内核 |
+| `skylink9119/DaeStudio` | 2026-11-25 创建，MIT，活跃开发 |
+
+DaeStudio 与 daed 默认端口同为 `:2023`，且共用 `/etc/dae/config.dae`，因此**不能并行运行**；本脚本负责停 daed、装面板、备份与回滚提示。
+
+## 二、实测基线（2026-11-29）
+
+- 最新 release：`v2.0.1`（2026-11-28）
+- 资产命名：`daed-next_<版本>_<amd64|arm64|i386>.deb`
+- amd64 包 SHA256：`c5ebf8cb37d5f97689b6f78b40c4f9b482c183c0c1a10239f44f0a9b519abf82`（已实测下载校验）
+- `.deb` 内容（`dpkg-deb -c` 实测）：
+  - `/usr/local/bin/daed-next`
+  - `/lib/systemd/system/daed-next.service`
+  - `/usr/share/doc/daed-next/LICENSE`
+
+### 安装路径
+
+| 项 | 路径 |
+|---|---|
+| 面板二进制 | `/usr/local/bin/daed-next` |
+| systemd 单元 | `/lib/systemd/system/daed-next.service` |
+| 面板数据（state/快照） | `/etc/dae/daed-next/` |
+| 配置 | `/etc/dae/config.dae` |
+| dae 内核 | `/usr/bin/dae`（`-dae-bin` 指定） |
+| GeoIP / GeoSite | `/usr/share/dae/{geoip.dat,geosite.dat}` |
+| 端口 | `:2023` |
+
+### deb postinst 行为（打包脚本实测）
+
+1. 创建 `/etc/dae/daed-next`、`/usr/share/dae`、`/var/log/dae`
+2. 若 `config.dae` 存在且无 `.orig_bak`，备份为 `/etc/dae/config.dae.orig_bak`（0600）
+3. 若系统无 `dae.service`，写入：
+   `ExecStart=/usr/bin/dae run --disable-timestamp -c /etc/dae/config.dae`
+4. `systemctl enable --now daed-next`
+
+## 三、快速开始
+
+> 需要 root；内核需 Linux 5.17+ 且启用 eBPF。
+
+```bash
+# 一键直达（推荐）
+bash <(wget -qO- https://raw.githubusercontent.com/guochan2019/onekey-daes/main/onekey-daes.sh)
+
+# 或本地运行
+bash onekey-daes.sh
+```
+
+| 选项 | 功能 |
+|---|---|
+| 1 | 在线安装/升级：GitHub API 取最新 tag → 下载 `.deb` → SHA256 校验 → apt 安装 |
+| 2 | 本地安装：`.deb` 或裸二进制（二进制模式自动补 systemd 单元） |
+| 3 | 补齐 dae 内核 + GeoIP/GeoSite（`daed-next -bootstrap-env`，最长 4 分钟） |
+| 4 | 状态 / 配置兼容性检查 |
+| 5 | 卸载（默认保留 `config.dae`，可选删面板数据） |
+| 0 | 退出 |
+
+### 安装流程
+
+```
+root / 架构检查（dpkg --print-architecture）
+→ 内核 5.17+ / BTF / bpffs / ip_forward
+→ daed 冲突检查（active 或 enabled 都会提示停用）
+→ config.dae 兼容性预警
+→ 备份 /etc/dae/daed-next + config.dae → /root/daes-backup-<ts>.tar.gz（0600）
+→ 下载 SHA256SUMS（含目标文件才继续）
+→ 下载 .deb 并逐镜像校验 SHA256（不符自动换源）
+→ apt-get install（同版本自动 --reinstall）
+→ enable + restart，等待 http://127.0.0.1:2023/ 返回 200
+→ 输出访问地址、服务命令、内核/数据状态
+```
+
+### 下载源
+
+`gh-proxy.com → ghfast.top → 官方 GitHub`，逐个尝试；校验不过换下一个源。
+
+## 四、配置兼容性（脚本会预警，不阻断）
+
+这些结论来自对 DaeStudio v2.0.1 源码与自带解析器的实测，不是推测：
+
+| 配置写法 | 结果 |
+|---|---|
+| `-> must_rules` | ❌ 内置出口只有 direct/must_direct/block，导入被拒 |
+| 跨行 `dip(` / `domain(` 规则 | ❌ 逐行解析，会生成 `) -> direct` 垃圾规则，`dae validate` 失败 |
+| `include { }` | ❌ 不支持，导入后丢失 |
+| `api { }` | ❌ 不支持，导入后丢失 |
+| `bandwidth_max_tx/rx`、`tls_fragment*`、`pprof_port`、`bpf_conn_state_map_size`、`disable_thp`、`auto_sniff_punt`、`check_dns_tcp` | ⚠️ 未建模，面板内保存一次即被丢弃 |
+| 注释掉的规则 | ⚠️ 不保留为禁用规则（注释会变成下一条的名字） |
+| `direct` / `must_direct` / `block` / 策略组名 / `fallback` | ✅ |
+
+global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
+
+## 五、已知限制
+
+- **默认无密码**：认证关闭时只允许私网来源；公网暴露前必须在面板设密码并加 HTTPS 反代。
+- **v2.0.0 起安装包不内置内核与地理数据**：首次使用需联网，由面板或菜单 3 补齐。
+- **发布纪律**：v2.0.0 曾同版本号重发（包与源码标签都换），在线版本比较识别不到，只能手动重下。
+- **项目年轻**：单人维护、2026-11-25 创建；本脚本按「可评估、先小范围用」定位。
+- **本地二进制模式**：若已用 deb 安装，再覆盖二进制会让 dpkg 版本记录与实际文件不一致，升级前建议走菜单 1。
+
+## 六、验证记录（2026-11-29）
+
+已实测：
+
+- `bash -n` 通过；`shellcheck -S warning` 无警告
+- `fetch_sums` / `dl_verified`：真实下载 v2.0.1 amd64 `.deb`（3.6 MB）与 `SHA256SUMS`，哈希一致
+- GitHub API 版本探测返回 `v2.0.1`
+- `dpkg-deb -f/-c` 核对包名、版本、架构与文件清单
+
+未实测：
+
+- 目标机上的真实安装 / 升级 / 卸载（会停 daed、改系统，需在快照后执行）
+
+## 七、回滚路径
+
+| 场景 | 操作 |
+|---|---|
+| 退回 daed | `systemctl disable --now daed-next; systemctl enable --now daed` |
+| 恢复配置 | `cp -a /etc/dae/config.dae.orig_bak /etc/dae/config.dae`，或解包 `/root/daes-backup-*.tar.gz` |
+| 卸载面板 | 脚本选 5；配置默认保留 |
+| 撤销脚本 | 删除 `onekey-daes.sh`（未提交 git，无其它落点） |
+
+## 八、变更记录
+
+**2026-11-29 初版 + 审查修复**
+
+审查发现并修复：
+
+1. 卸载直接删文件绕过 dpkg → 改为 `apt-get remove daed-next`（保留手动清理兜底）
+2. SHA256SUMS 缺目标文件时原逻辑「跳过校验」→ 改为拒绝安装
+3. 镜像返回错误页时只校验一次就失败 → 改为逐镜像下载并校验，不符换源
+4. 只检测 daed 是否运行 → 增加 `is-enabled`，避免重启后被 daed 抢端口
+5. 架构只按 `uname -m` → 优先 `dpkg --print-architecture`
+6. 同版本重装被 apt 跳过 → 自动加 `--reinstall`
+7. 内核路径只认 `/usr/bin/dae` → 兼容 PATH 中的 dae
+8. 本地安装缺少 curl → 自动补依赖
+
+回滚：删除 `onekey-daes.sh` 即回到无此脚本状态；上述逻辑均在该文件内，无外部落点。

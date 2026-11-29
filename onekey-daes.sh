@@ -1,0 +1,498 @@
+#!/bin/bash
+cd /tmp
+# ============================================================
+# onekey-daes — DaeStudio (daed-next) 一键安装/升级/卸载脚本
+# 适用环境: Debian 12/13 (VM / LXC)
+# 功能: 安装 DaeStudio —— daed 归档后的 dae Web 管理面板
+# 项目: https://github.com/skylink9119/DaeStudio
+# 注意: 与 daed 默认端口相同(:2023)，安装前需停用 daed
+# ============================================================
+set -e
+
+trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
+  - 网络连接（能否访问 github.com / gh-proxy.com）
+  - 是否以 root 运行
+  - 磁盘空间是否充足" >&2' ERR
+
+# ---------- 配置 ----------
+SCRIPT_VER="1.0.0"
+REPO="skylink9119/DaeStudio"
+FALLBACK_VER="v2.0.1"          # GitHub API 不可用时的后备版本
+BIN="/usr/local/bin/daed-next"
+DATA_DIR="/etc/dae/daed-next"
+CONF="/etc/dae/config.dae"
+CORE="/usr/bin/dae"
+SVC="daed-next"
+PORT="2023"
+BACKUP_DIR="/root"
+GEO_DIR="/usr/share/dae"
+
+export DEBIAN_FRONTEND=noninteractive
+
+# ---------- 彩色输出 ----------
+GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
+info()  { echo -e "${GREEN}[INFO]${NC} $1"; }
+warn()  { echo -e "${YELLOW}[WARN]${NC} $1"; }
+err()   { echo -e "${RED}[ERROR]${NC} $1"; exit 1; }
+
+# ---------- GitHub 下载带镜像 fallback ----------
+# $1 = 完整 URL，$2 = 输出文件
+dl_gh() {
+  for p in "https://gh-proxy.com/" "https://ghfast.top/" ""; do
+    if wget -q --timeout=30 -O "$2" "${p}$1"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# ---------- 下载并校验 SHA256（镜像逐个尝试，校验不符自动换源） ----------
+# $1=URL  $2=输出文件  $3=SHA256SUMS 文件  $4=文件名
+dl_verified() {
+  local url="$1" out="$2" sums="$3" name="$4" p expected actual
+  for p in "https://gh-proxy.com/" "https://ghfast.top/" ""; do
+    rm -f "$out"
+    if wget -q --timeout=30 -O "$out" "${p}${url}"; then
+      expected=$(awk -v n="$name" '$2 == n {print $1}' "$sums" 2>/dev/null)
+      [ -n "$expected" ] || return 2
+      actual=$(sha256sum "$out" | awk '{print $1}')
+      [ "$expected" = "$actual" ] && return 0
+      warn "  镜像内容校验不符，换下一个源: ${p:-官方}"
+    fi
+  done
+  return 1
+}
+
+# ---------- 下载 SHA256SUMS 并确认包含目标文件 ----------
+fetch_sums() {
+  local url="$1" out="$2" name="$3" p
+  for p in "https://gh-proxy.com/" "https://ghfast.top/" ""; do
+    rm -f "$out"
+    if wget -q --timeout=30 -O "$out" "${p}${url}" \
+       && awk -v n="$name" '$2 == n {found=1} END {exit !found}' "$out"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# ---------- 检测 root ----------
+if [ "$(id -u)" -ne 0 ]; then
+  err "请以 root 用户运行 (当前非 root)"
+fi
+
+# ---------- 检测架构 ----------
+detect_arch() {
+  case "$(uname -m)" in
+    x86_64|amd64)   echo "amd64" ;;
+    aarch64|arm64)  echo "arm64" ;;
+    i386|i686)      echo "i386"  ;;
+    *)              echo ""      ;;
+  esac
+}
+
+# ---------- 获取当前面板版本 ----------
+get_current_ver() {
+  if [ ! -x "$BIN" ]; then
+    echo ""
+    return
+  fi
+  "$BIN" --version 2>/dev/null | awk '{print $3}' | head -1 || echo ""
+}
+
+# ---------- dae 内核探测（/usr/bin 或 PATH） ----------
+core_present() {
+  [ -x "$CORE" ] || command -v dae >/dev/null 2>&1
+}
+
+core_version() {
+  if [ -x "$CORE" ]; then
+    "$CORE" --version 2>/dev/null | head -1
+  elif command -v dae >/dev/null 2>&1; then
+    dae --version 2>/dev/null | head -1
+  else
+    echo ""
+  fi
+}
+
+# ---------- 获取最新版本 tag ----------
+fetch_latest_tag() {
+  curl -s --connect-timeout 7 --max-time 20 \
+    "https://api.github.com/repos/${REPO}/releases/latest" \
+    | grep -o '"tag_name": *"[^"]*"' | head -1 | grep -o '"[^"]*"$' | tr -d '"' 2>/dev/null || echo ""
+}
+
+# ---------- 内核 / eBPF 预检 ----------
+check_kernel() {
+  local major minor
+  major=$(uname -r | cut -d. -f1)
+  minor=$(uname -r | cut -d. -f2)
+  if [ "$major" -lt 5 ] || { [ "$major" -eq 5 ] && [ "$minor" -lt 17 ]; }; then
+    err "内核版本过低 ($(uname -r))，dae 需要 Linux 5.17+"
+  fi
+
+  if [ ! -e /sys/kernel/btf/vmlinux ]; then
+    warn "未找到 /sys/kernel/btf/vmlinux（内核可能缺少 CONFIG_DEBUG_INFO_BTF）"
+    warn "  dae 启动可能失败；LXC 场景请确认宿主机内核已启用 BTF"
+  else
+    info "  ✓ 内核 BTF 正常"
+  fi
+
+  if ! mountpoint -q /sys/fs/bpf 2>/dev/null; then
+    warn "/sys/fs/bpf 未挂载，尝试挂载..."
+    mkdir -p /sys/fs/bpf
+    mount -t bpf bpf /sys/fs/bpf 2>/dev/null || warn "  挂载失败，dae 首次启动时可能自行处理"
+  fi
+
+  if [ -f /proc/sys/net/ipv4/ip_forward ] && [ "$(cat /proc/sys/net/ipv4/ip_forward)" != "1" ]; then
+    warn "net.ipv4.ip_forward 当前为 0；dae 的 auto_config_kernel_parameter 会自动开启"
+  fi
+}
+
+# ---------- 端口 / daed 冲突检查 ----------
+check_port_conflict() {
+  if systemctl is-active --quiet daed 2>/dev/null || systemctl is-enabled --quiet daed 2>/dev/null; then
+    warn "检测到 daed 已安装/启用，daed 与 DaeStudio 都默认占用 :${PORT}"
+    warn "  即使当前未运行，daed 开机自启后仍会抢占端口"
+    echo -n "停止并禁用 daed（保留其配置与数据，可随时恢复）? [y/N] "
+    read -r ans </dev/tty
+    case "$ans" in
+      y|Y)
+        systemctl disable --now daed 2>/dev/null || true
+        info "  ✓ daed 已停止并禁用（恢复命令: systemctl enable --now daed）"
+        ;;
+      *)
+        err "已取消：请先手动停止/禁用 daed 再安装"
+        ;;
+    esac
+  fi
+
+  if ss -lntp 2>/dev/null | grep -q ":${PORT} "; then
+    echo ""
+    ss -lntp 2>/dev/null | grep ":${PORT} " || true
+    err "端口 ${PORT} 已被其他进程占用，请先释放"
+  fi
+}
+
+# ---------- 现有 config.dae 兼容性提示（不阻断） ----------
+check_config_compat() {
+  [ -f "$CONF" ] || return 0
+
+  if grep -q "must_rules" "$CONF" 2>/dev/null; then
+    warn "config.dae 使用了 must_rules：DaeStudio 内置出口只支持 direct/must_direct/block"
+    warn "  导入时会被拒绝，需改为 must_direct 或拆分规则"
+  fi
+  if grep -qE '^[[:space:]]*[a-z_0-9]+\($' "$CONF" 2>/dev/null; then
+    warn "config.dae 存在跨行规则（如 dip( / domain( 分行书写）"
+    warn "  DaeStudio 路由解析为逐行模式，导入前需压成单行，否则生成非法配置"
+  fi
+  if grep -qE '^[[:space:]]*include[[:space:]]*\{' "$CONF" 2>/dev/null; then
+    warn "config.dae 使用了 include { }：DaeStudio 不支持，导入后会丢失"
+  fi
+  if grep -qE '^[[:space:]]*api[[:space:]]*\{' "$CONF" 2>/dev/null; then
+    warn "config.dae 使用了 api { }：DaeStudio 不识别该块，导入后会丢失"
+  fi
+  if grep -qE 'bandwidth_max_(tx|rx)|tls_fragment|pprof_port|bpf_conn_state_map_size|disable_thp|auto_sniff_punt|check_dns_tcp' "$CONF" 2>/dev/null; then
+    warn "config.dae 使用了 DaeStudio 未建模的 global 字段"
+    warn "  （bandwidth_max_tx/rx、tls_fragment*、pprof_port、bpf_conn_state_map_size、disable_thp、auto_sniff_punt、check_dns_tcp）"
+    warn "  在面板里保存一次后这些字段会被丢弃，建议先备份并在保存后核对"
+  fi
+}
+
+# ---------- 备份现有数据 ----------
+backup_existing() {
+  local stamp backup
+  stamp=$(date +%Y%m%d_%H%M%S)
+  backup="${BACKUP_DIR}/daes-backup-${stamp}.tar.gz"
+  local items=()
+  [ -d "$DATA_DIR" ] && items+=("dae/daed-next")
+  [ -f "$CONF" ] && items+=("dae/config.dae")
+  if [ ${#items[@]} -gt 0 ]; then
+    info "=== 备份现有配置与面板数据 ==="
+    tar -czf "$backup" -C /etc "${items[@]}" 2>/dev/null || true
+    if [ -s "$backup" ]; then
+      chmod 600 "$backup"
+      info "  ✓ ${backup}"
+    else
+      rm -f "$backup"
+      warn "  ⚠ 备份失败（可能尚无数据），继续"
+    fi
+  fi
+}
+
+# ---------- 等待面板就绪 ----------
+wait_panel() {
+  local code
+  for _ in $(seq 1 20); do
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:${PORT}/" 2>/dev/null || true)
+    if [ "$code" = "200" ]; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+# ---------- 安装/升级 .deb ----------
+install_deb() {
+  local deb="$1" apt_args=()
+  [ -f "$deb" ] || err "安装包不存在: $deb"
+  info "=== 安装 deb: $(basename "$deb") ==="
+  # 同版本重装需要 --reinstall，否则 apt 会直接跳过
+  dpkg -s daed-next >/dev/null 2>&1 && apt_args+=(--reinstall)
+  if ! apt-get install -y "${apt_args[@]}" "$deb" >/dev/null 2>&1; then
+    warn "apt 安装失败，尝试 dpkg + 修复依赖..."
+    dpkg -i "$deb" || true
+    apt-get -f install -y >/dev/null 2>&1 || err "依赖修复失败"
+  fi
+  systemctl daemon-reload
+  systemctl enable "$SVC" >/dev/null 2>&1 || true
+  systemctl restart "$SVC" || true
+  sleep 2
+  wait_panel || warn "面板未在 20 秒内响应 http://127.0.0.1:${PORT}/"
+}
+
+# ---------- 安装/升级（在线） ----------
+do_install_online() {
+  local tag ver deb_url sums_url tmp
+
+  check_kernel
+  check_port_conflict
+  check_config_compat
+
+  info "=== 1/5 安装系统依赖 ==="
+  apt-get update -qq
+  apt-get install -y -qq wget curl ca-certificates >/dev/null
+
+  info "=== 2/5 获取最新版本 ==="
+  tag=$(fetch_latest_tag)
+  if [ -z "$tag" ]; then
+    tag="$FALLBACK_VER"
+    warn "GitHub API 不可用，使用后备版本 ${FALLBACK_VER}"
+  fi
+  ver="${tag#v}"
+  info "  目标版本: ${tag} (${ARCH})"
+
+  deb_url="https://github.com/${REPO}/releases/download/${tag}/${SVC}_${ver}_${ARCH}.deb"
+  sums_url="https://github.com/${REPO}/releases/download/${tag}/SHA256SUMS"
+
+  tmp=$(mktemp -d)
+  info "=== 3/5 下载并校验安装包 ==="
+  fetch_sums "$sums_url" "$tmp/SHA256SUMS" "${SVC}_${ver}_${ARCH}.deb" \
+    || err "SHA256SUMS 下载失败，或清单中不含 ${SVC}_${ver}_${ARCH}.deb"
+
+  local rc=0
+  dl_verified "$deb_url" "$tmp/${SVC}_${ver}_${ARCH}.deb" "$tmp/SHA256SUMS" "${SVC}_${ver}_${ARCH}.deb" || rc=$?
+  case "$rc" in
+    0) info "  ✓ SHA256 校验通过" ;;
+    2) rm -rf "$tmp"; err "SHA256SUMS 中缺少目标文件，拒绝安装" ;;
+    *) rm -rf "$tmp"; err "安装包下载失败或校验不通过（官方与镜像均不可用）" ;;
+  esac
+
+  info "=== 4/5 备份并安装 ==="
+  backup_existing
+  install_deb "$tmp/${SVC}_${ver}_${ARCH}.deb"
+  rm -rf "$tmp"
+
+  info "=== 5/5 检查结果 ==="
+  print_summary
+}
+
+# ---------- 安装/升级（本地文件） ----------
+do_install_local() {
+  local path
+  echo -n "请输入本地 .deb 或 daed-next 二进制路径: "
+  read -r path </dev/tty
+  [ -f "$path" ] || err "文件不存在: ${path}"
+
+  check_kernel
+  check_port_conflict
+  check_config_compat
+  command -v curl >/dev/null 2>&1 || apt-get install -y -qq curl wget >/dev/null
+  backup_existing
+
+  case "$path" in
+    *.deb)
+      install_deb "$path"
+      ;;
+    *)
+      info "=== 安装本地二进制 ==="
+      install -m 0755 "$path" "$BIN"
+      mkdir -p "$DATA_DIR" "$GEO_DIR" /var/log/dae
+      if [ ! -f /etc/systemd/system/${SVC}.service ] && [ ! -f /lib/systemd/system/${SVC}.service ]; then
+        cat > /etc/systemd/system/${SVC}.service << SERVICEEOF
+[Unit]
+Description=DaeStudio (daed-next) Control Plane for dae
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=${BIN} -listen :${PORT} -data ${DATA_DIR} -config ${CONF} -dae-bin ${CORE}
+Restart=on-failure
+RestartSec=3s
+LimitMEMLOCK=infinity
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target
+SERVICEEOF
+      fi
+      systemctl daemon-reload
+      systemctl enable "$SVC" >/dev/null 2>&1 || true
+      systemctl restart "$SVC"
+      sleep 2
+      wait_panel || warn "面板未在 20 秒内响应"
+      ;;
+  esac
+
+  print_summary
+}
+
+# ---------- 补齐 dae 内核与地理数据 ----------
+do_bootstrap() {
+  [ -x "$BIN" ] || err "DaeStudio 未安装，请先执行安装"
+  info "=== 检查并补齐 dae 内核 / GeoIP / GeoSite ==="
+  info "  联网补齐最多等待 4 分钟..."
+  if "$BIN" -bootstrap-env; then
+    info "  ✓ 运行环境已就绪"
+  else
+    warn "补齐未完全成功，请检查网络后重试，或打开面板概览页手动安装"
+  fi
+  echo ""
+  local cv
+  cv=$(core_version)
+  info "内核: ${cv:-未安装}"
+  info "数据: $([ -s "$GEO_DIR/geoip.dat" ] && echo 'geoip.dat ✓' || echo 'geoip.dat ✗')  $([ -s "$GEO_DIR/geosite.dat" ] && echo 'geosite.dat ✓' || echo 'geosite.dat ✗')"
+}
+
+# ---------- 状态 ----------
+do_status() {
+  local svc_state boot_state
+  if systemctl is-active --quiet "$SVC" 2>/dev/null; then svc_state="运行中"; else svc_state="未运行"; fi
+  if systemctl is-enabled --quiet "$SVC" 2>/dev/null; then boot_state="已启用"; else boot_state="未启用"; fi
+  echo ""
+  info "========== DaeStudio 状态 =========="
+  info "面板版本:   $(get_current_ver || echo '未安装')"
+  info "服务状态:   ${svc_state}"
+  info "开机自启:   ${boot_state}"
+  info "监听端口:   $(ss -lntp 2>/dev/null | grep ":${PORT} " >/dev/null && echo ":${PORT} 监听中" || echo ":${PORT} 未监听")"
+  info "配置文件:   ${CONF} $([ -f "$CONF" ] && echo '✓' || echo '✗')"
+  info "面板数据:   ${DATA_DIR} $([ -d "$DATA_DIR" ] && echo "✓ ($(du -sh "$DATA_DIR" 2>/dev/null | awk '{print $1}'))" || echo '✗')"
+  local cv
+  cv=$(core_version)
+  info "dae 内核:   ${cv:-未安装（可在面板或菜单 3 补齐）}"
+  info "GEO 数据:   $([ -s "$GEO_DIR/geoip.dat" ] && echo -n 'geoip ✓ ' || echo -n 'geoip ✗ ')$([ -s "$GEO_DIR/geosite.dat" ] && echo 'geosite ✓' || echo 'geosite ✗')"
+  if systemctl is-active --quiet daed 2>/dev/null; then
+    warn "daed 也在运行，与 DaeStudio 抢占 :${PORT}，必须停用其一"
+  fi
+  echo ""
+  check_config_compat
+}
+
+# ---------- 汇总 ----------
+print_summary() {
+  local ip ver
+  ip=$(ip -4 addr show 2>/dev/null | grep -oP 'inet \K[\d.]+' | grep -v '^127\.' | head -1)
+  ver=$(get_current_ver)
+
+  echo ""
+  info "========== 安装完成 =========="
+  info " 面板版本:   ${ver:-未知}"
+  info " 安装路径:   ${BIN}"
+  info " 数据目录:   ${DATA_DIR}"
+  info " 配置文件:   ${CONF}"
+  info " 服务名称:   ${SVC}"
+  info ""
+  info "========== 访问面板 =========="
+  info " 地址: http://${ip:-<本机IP>}:${PORT}"
+  warn " 默认未启用密码，仅允许内网访问；如需公网暴露，请先在面板设置密码并加 HTTPS 反代"
+  info ""
+  if ! core_present || [ ! -s "$GEO_DIR/geoip.dat" ] || [ ! -s "$GEO_DIR/geosite.dat" ]; then
+    warn "dae 内核或地理数据尚未就绪：首次使用需联网"
+    warn "  可在面板概览页安装，或重新运行本脚本选 3 自动补齐"
+    info ""
+  fi
+  info "========== 服务管理 =========="
+  info " systemctl status ${SVC}     # 状态"
+  info " systemctl restart ${SVC}    # 重启"
+  info " journalctl -u ${SVC} -f     # 实时日志"
+  info ""
+}
+
+# ---------- 卸载 ----------
+do_uninstall() {
+  echo ""
+  warn "========== 卸载 DaeStudio =========="
+  if dpkg -s daed-next >/dev/null 2>&1; then
+    info "通过包管理器卸载 daed-next ..."
+    apt-get remove -y daed-next >/dev/null 2>&1 || dpkg -r daed-next >/dev/null 2>&1 || true
+  fi
+  systemctl disable --now "$SVC" 2>/dev/null || true
+  rm -f "/etc/systemd/system/${SVC}.service" "/lib/systemd/system/${SVC}.service"
+  rm -f /usr/lib/systemd/system/${SVC}.service
+  systemctl daemon-reload 2>/dev/null || true
+  rm -f "$BIN"
+
+  echo -n "是否删除面板数据 ${DATA_DIR}（含状态与快照）? [y/N] "
+  read -r ans </dev/tty
+  case "$ans" in
+    y|Y) rm -rf "$DATA_DIR"; info "  ✓ 面板数据已删除" ;;
+    *)   info "  面板数据已保留: ${DATA_DIR}" ;;
+  esac
+
+  info "✓ DaeStudio 已卸载"
+  info "  配置文件 ${CONF} 已保留（未删除）"
+  info "  dae 内核 ${CORE} 与 GEO 数据 ${GEO_DIR} 已保留"
+  if systemctl list-unit-files 2>/dev/null | grep -q '^daed\.service'; then
+    info "  如需恢复 daed: systemctl enable --now daed"
+  fi
+  echo ""
+  exit 0
+}
+
+# =================== 主菜单 ===================
+# 优先用 dpkg 架构（i386 用户态可能跑在 x86_64 内核上）
+ARCH=$(dpkg --print-architecture 2>/dev/null || true)
+case "$ARCH" in
+  amd64|arm64|i386) ;;
+  *) ARCH=$(detect_arch) ;;
+esac
+[ -z "$ARCH" ] && err "不支持的架构: $(uname -m)（仅支持 amd64 / arm64 / i386）"
+
+echo ""
+echo "========================================"
+echo "  DaeStudio 一键安装/升级/卸载脚本 v${SCRIPT_VER}"
+echo "  https://github.com/skylink9119/DaeStudio"
+echo "========================================"
+echo ""
+
+CURRENT_VER=$(get_current_ver)
+if [ -x "$BIN" ]; then
+  info "检测到 DaeStudio ${CURRENT_VER:-版本未知} 已安装"
+else
+  info "DaeStudio 未安装"
+fi
+
+echo ""
+echo "请选择操作："
+echo "  1. 安装 / 升级 DaeStudio（在线 .deb）"
+echo "  2. 安装 / 升级 DaeStudio（本地 .deb / 二进制）"
+echo "  3. 补齐 dae 内核与地理数据（联网）"
+echo "  4. 查看状态 / 兼容性检查"
+echo "  5. 卸载 DaeStudio"
+echo "  0. 退出"
+echo ""
+read -r -p "请输入选项 (0-5): " ACTION </dev/tty
+echo ""
+
+case "$ACTION" in
+  1) do_install_online ;;
+  2) do_install_local ;;
+  3) do_bootstrap ;;
+  4) do_status ;;
+  5) do_uninstall ;;
+  0) info "已退出"; exit 0 ;;
+  *) err "无效选项: ${ACTION}" ;;
+esac
