@@ -148,3 +148,12 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 8. 本地安装缺少 curl → 自动补依赖
 
 回滚：删除 `onekey-daes.sh` 即回到无此脚本状态；上述逻辑均在该文件内，无外部落点。
+
+**2026-11-29 v1.0.0 发布**
+
+- 仓库：https://github.com/guochan2019/onekey-daes（public，默认分支 main）
+- 初始提交：`a99f8cd`；tag / release：`v1.0.0`
+- release 附带资产 `onekey-daes.sh`（可按版本固定下载）
+- 快速安装：
+  `bash <(wget -qO- https://raw.githubusercontent.com/guochan2019/onekey-daes/main/onekey-daes.sh)`
+- 回滚（仓库为新建，无前值）：`gh release delete v1.0.0 --yes`，再 `git push --delete origin v1.0.0`；如需彻底撤销，删除仓库 `guochan2019/onekey-daes`
