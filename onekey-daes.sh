@@ -15,9 +15,9 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.0"
+SCRIPT_VER="1.0.1"
 REPO="skylink9119/DaeStudio"
-FALLBACK_VER="v2.0.1"          # GitHub API 不可用时的后备版本
+FALLBACK_VER="v2.0.5"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
 DATA_DIR="/etc/dae/daed-next"
 CONF="/etc/dae/config.dae"
@@ -196,6 +196,11 @@ check_config_compat() {
     warn "config.dae 使用了 DaeStudio 未建模的 global 字段"
     warn "  （bandwidth_max_tx/rx、tls_fragment*、pprof_port、bpf_conn_state_map_size、disable_thp、auto_sniff_punt、check_dns_tcp）"
     warn "  在面板里保存一次后这些字段会被丢弃，建议先备份并在保存后核对"
+  fi
+  if ! grep -q "pname(daestudio-probe)" "$CONF" 2>/dev/null; then
+    warn "config.dae 缺少 v2.0.4+ 的入口探测规则"
+    warn "  自定义配置需在 routing 第一条加: pname(daestudio-probe) -> must_direct"
+    warn "  （用面板「保存并应用」会自动补；不补则入口测速可能报缺少直连规则）"
   fi
 }
 
@@ -445,6 +450,9 @@ do_uninstall() {
   info "✓ DaeStudio 已卸载"
   info "  配置文件 ${CONF} 已保留（未删除）"
   info "  dae 内核 ${CORE} 与 GEO 数据 ${GEO_DIR} 已保留"
+  if [ -f /usr/share/daestudio/uninstall.sh ]; then
+    info "  官方分范围卸载脚本: sh /usr/share/daestudio/uninstall.sh {panel|core|purge --yes}"
+  fi
   if systemctl list-unit-files 2>/dev/null | grep -q '^daed\.service'; then
     info "  如需恢复 daed: systemctl enable --now daed"
   fi

@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.0**（2026-11-29）
+> 版本：**v1.0.1**（2026-12-04）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[skylink9119/DaeStudio](https://github.com/skylink9119/DaeStudio)（MIT，Go 单二进制，二进制名 `daed-next`）
@@ -16,14 +16,15 @@
 
 DaeStudio 与 daed 默认端口同为 `:2023`，且共用 `/etc/dae/config.dae`，因此**不能并行运行**；本脚本负责停 daed、装面板、备份与回滚提示。
 
-## 二、实测基线（2026-11-29）
+## 二、实测基线（2026-12-04）
 
-- 最新 release：`v2.0.1`（2026-11-28）
+- 最新 release：`v2.0.5`（2026-12-03）
 - 资产命名：`daed-next_<版本>_<amd64|arm64|i386>.deb`
-- amd64 包 SHA256：`c5ebf8cb37d5f97689b6f78b40c4f9b482c183c0c1a10239f44f0a9b519abf82`（已实测下载校验）
+- amd64 包 SHA256：`12af1e840ec74ef8c99063579443e09e3361f6eda2367a378862272603e3e9ba`（已实测下载校验）
 - `.deb` 内容（`dpkg-deb -c` 实测）：
   - `/usr/local/bin/daed-next`
   - `/lib/systemd/system/daed-next.service`
+  - `/usr/share/daestudio/uninstall.sh`（v2.0.5 起自带，支持 panel/core/purge）
   - `/usr/share/doc/daed-next/LICENSE`
 
 ### 安装路径
@@ -150,10 +151,27 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 回滚：删除 `onekey-daes.sh` 即回到无此脚本状态；上述逻辑均在该文件内，无外部落点。
 
 **2026-11-29 v1.0.0 发布**
-
 - 仓库：https://github.com/guochan2019/onekey-daes（public，默认分支 main）
 - 初始提交：`a99f8cd`；tag / release：`v1.0.0`
 - release 附带资产 `onekey-daes.sh`（可按版本固定下载）
 - 快速安装：
   `bash <(wget -qO- https://raw.githubusercontent.com/guochan2019/onekey-daes/main/onekey-daes.sh)`
 - 回滚（仓库为新建，无前值）：`gh release delete v1.0.0 --yes`，再 `git push --delete origin v1.0.0`；如需彻底撤销，删除仓库 `guochan2019/onekey-daes`
+
+**2026-12-04 v1.0.1（跟进上游 v2.0.5）**
+
+上游 v2.0.4（12-01）/ v2.0.5（12-03）变化：
+- v2.0.4：OpenClash 导入修复；测速改用 dae 原生 HTTP 探测，失败时由 `daestudio-probe` 进程测入口（自定义配置需首条 `pname(daestudio-probe) -> must_direct`）；升级保留 `/etc/config/dae`；在线安装按官方 SHA-256 校验；液态玻璃主题；订阅下载与解析分离
+- v2.0.5：新增 8 个分流预设（TikTok/Telegram/GitHub/海外社交/Apple/微软游戏/国内网盘/BT-PT）；去重、组缺失回退、Geo 标签兼容
+- `.deb` 新增 `/usr/share/daestudio/uninstall.sh`（panel/core/purge）
+- 配置模型未变：GlobalConfig 仍 19/28，`must_rules`/`include`/`api` 仍不支持
+
+脚本改动：
+1. `FALLBACK_VER` `v2.0.1` → `v2.0.5`
+2. 兼容性检查新增：缺少 `pname(daestudio-probe) -> must_direct` 时提示
+3. 卸载完成提示官方分范围卸载脚本路径
+4. 版本号 → `1.0.1`
+
+回滚：
+- 整体回到 v1.0.0：`git checkout v1.0.0`（远端 tag 仍在）
+- 单项回滚：`FALLBACK_VER` 改回 `v2.0.1`；删除 probe 检查 if 块；删除卸载提示行
