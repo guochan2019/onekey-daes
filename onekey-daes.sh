@@ -1,4 +1,9 @@
 #!/bin/bash
+# 误用 sh/dash 调用时给出明确提示（trap ERR 等为 bash 特性）
+if [ -z "${BASH_VERSION:-}" ]; then
+  echo "[ERROR] 该脚本需要 bash 运行，请改用: bash <(wget -qO- <脚本URL>)" >&2
+  exit 1
+fi
 cd /tmp
 # ============================================================
 # onekey-daes — DaeStudio (daed-next) 一键安装/升级/卸载脚本
@@ -15,7 +20,7 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.4"
+SCRIPT_VER="1.0.5"
 REPO="skylink9119/DaeStudio"
 FALLBACK_VER="v2.0.7"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
