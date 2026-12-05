@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.3**（2026-12-06）
+> 版本：**v1.0.4**（2026-12-06）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[skylink9119/DaeStudio](https://github.com/skylink9119/DaeStudio)（MIT，Go 单二进制，二进制名 `daed-next`）
@@ -18,9 +18,9 @@ DaeStudio 与 daed 默认端口同为 `:2023`，且共用 `/etc/dae/config.dae`�
 
 ## 二、实测基线（2026-12-06）
 
-- 最新 release：`v2.0.6`（2026-12-04）
+- 最新 release：`v2.0.7`（2026-12-05）
 - 资产命名：`daed-next_<版本>_<amd64|arm64|i386>.deb`
-- amd64 包 SHA256：`52c60ee978ff576f27a89872b7b9f8b94b41681266e63ebf8ed66d0db043cc29`（已实测下载校验）
+- amd64 包 SHA256：`73c0f3773302c3a0684017ba47c37e4f9d910f8aa33287991ff5d5c5459dca46`（v2.0.7，已实测下载校验）
 - `.deb` 内容（`dpkg-deb -c` 实测）：
   - `/usr/local/bin/daed-next`
   - `/lib/systemd/system/daed-next.service`
@@ -211,3 +211,31 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 回滚：
 - 整体回到 v1.0.2：`git checkout v1.0.2`
 - 单项回滚：删除 `wait_bootstrap` 调用与 `reset-failed` 行
+
+## 目录约定（2026-12-06）
+
+- 项目文件只保存在 `~/onekey-linux/`：`onekey-daes.sh`、`onekey-daes-README.md`
+- **不再保留独立克隆目录**（原 `~/onekey-daes` 已删）
+- 发布流程：
+  - 改文件 → 直接改 `~/onekey-linux/` 下两份
+  - 更新仓库文件 → `gh api -X PUT repos/guochan2019/onekey-daes/contents/<path>`（或临时克隆到 scratch，用完即删）
+  - 发版 → `gh release create <tag> ~/onekey-linux/onekey-daes.sh`
+
+**2026-12-06 v1.0.4（跟进上游 v2.0.7）**
+
+上游 v2.0.7（12-05）变化：
+- 「分流规则 → 远程规则集」：Clash/Mihomo、Surge、Quantumult X 常见规则行与纯域名、IP/CIDR 列表，编译为本地 .dat
+- 分流引用 `domain(ext:"daestudio-site.dat:<tag>")`，DNS 引用 `qname(ext:"daestudio-site.dat:<tag>")`
+- 规则集支持手动更新与 6h/12h/1d/1w 自动更新；更新时校验本地库、运行中 dae 平滑重载，失败保留上一版
+- 被引用的规则集禁止停用/删除；更新失败重试间隔 ≥30 分钟
+- 新增 iStoreOS/OpenWrt 离线包（arm64/x86_64 `.run`）与 APK 架构包
+
+脚本改动：
+1. `FALLBACK_VER` `v2.0.6` → `v2.0.7`
+2. 版本号 → `1.0.4`
+3. README 基线 SHA 更新为 `73c0f377…ca46`（v2.0.7 amd64 deb，实测下载校验）
+4. 实测确认 .deb 结构未变（`/usr/local/bin/daed-next`、systemd unit、`/usr/share/daestudio/uninstall.sh`、LICENSE）
+
+回滚：
+- 整体回到 v1.0.3：`git checkout v1.0.3`
+- 单项回滚：`FALLBACK_VER` 改回 `v2.0.6`
