@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.1**（2026-12-04）
+> 版本：**v1.0.2**（2026-12-06）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[skylink9119/DaeStudio](https://github.com/skylink9119/DaeStudio)（MIT，Go 单二进制，二进制名 `daed-next`）
@@ -16,11 +16,11 @@
 
 DaeStudio 与 daed 默认端口同为 `:2023`，且共用 `/etc/dae/config.dae`，因此**不能并行运行**；本脚本负责停 daed、装面板、备份与回滚提示。
 
-## 二、实测基线（2026-12-04）
+## 二、实测基线（2026-12-06）
 
-- 最新 release：`v2.0.5`（2026-12-03）
+- 最新 release：`v2.0.6`（2026-12-04）
 - 资产命名：`daed-next_<版本>_<amd64|arm64|i386>.deb`
-- amd64 包 SHA256：`12af1e840ec74ef8c99063579443e09e3361f6eda2367a378862272603e3e9ba`（已实测下载校验）
+- amd64 包 SHA256：`52c60ee978ff576f27a89872b7b9f8b94b41681266e63ebf8ed66d0db043cc29`（已实测下载校验）
 - `.deb` 内容（`dpkg-deb -c` 实测）：
   - `/usr/local/bin/daed-next`
   - `/lib/systemd/system/daed-next.service`
@@ -175,3 +175,23 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 回滚：
 - 整体回到 v1.0.0：`git checkout v1.0.0`（远端 tag 仍在）
 - 单项回滚：`FALLBACK_VER` 改回 `v2.0.1`；删除 probe 检查 if 块；删除卸载提示行
+
+**2026-12-06 v1.0.2（跟进上游 v2.0.6）**
+
+上游 v2.0.6（12-04）变化：
+- 终端流量统计覆盖公网 IPv6，同 MAC 的 v4/v6 合并统计
+- 终端页提示 OpenWrt 软/硬件流量分载
+- 「禁止联网」保存后通过 conntrack 清理既有连接
+- 终端路由详情：策略组、近期出口、命中占比，最近 30 条连接（需内核日志 info/debug）
+- 设备改名/隐藏/批量恢复；按设备指定代理组
+- 健康检查显示每轮探测节点次；新增 300s/600s/1800s 快捷周期，低于 120s 提示连接数风险
+- 配置模型未变：GlobalConfig 仍 19/28，`must_rules`/`include`/`api` 仍不支持
+
+脚本改动：
+1. `FALLBACK_VER` `v2.0.5` → `v2.0.6`
+2. 版本号 → `1.0.2`
+3. README 基线 SHA 更新为 `52c60ee9…cc29`
+
+回滚：
+- 整体回到 v1.0.1：`git checkout v1.0.1`
+- 单项回滚：`FALLBACK_VER` 改回 `v2.0.5`
