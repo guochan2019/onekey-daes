@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.2**（2026-12-06）
+> 版本：**v1.0.3**（2026-12-06）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[skylink9119/DaeStudio](https://github.com/skylink9119/DaeStudio)（MIT，Go 单二进制，二进制名 `daed-next`）
@@ -195,3 +195,19 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 回滚：
 - 整体回到 v1.0.1：`git checkout v1.0.1`
 - 单项回滚：`FALLBACK_VER` 改回 `v2.0.5`
+
+**2026-12-06 v1.0.3（50.2 实机验证后修正）**
+
+实机验证（192.168.50.2，Debian 13，kernel 6.12.118，2 vCPU / 1.9G / 2G 盘）：
+- 菜单选 1 安装成功：停用 daed → 下载 v2.0.6 → SHA256 校验通过 → apt 安装 → 面板 HTTP 200
+- 面板后台自动补齐运行时：`/usr/bin/dae`（37 MB）、`/usr/share/dae/geoip.dat`、`geosite.dat`；`dae validate` 通过，内核正常起进程
+- daed 数据 `/opt/daed/wing.db` 完好，daed 已 disabled；磁盘占用 +72 MB
+
+发现并修正：
+1. 停用 daed 后 systemd 状态残留为 `failed` → 增 `systemctl reset-failed daed`，回滚命令同步更新
+2. 安装结束立即检查内核/数据会误报「未就绪」（面板仍在后台补齐）→ 新增 `wait_bootstrap`，最多等 180 秒再判定
+3. **升级路径被端口检查误挡**：DaeStudio 已安装时 2023 由自身占用，旧逻辑直接报「端口被占用」退出 → 端口占用方若是 `${SVC}` 自身则放行
+
+回滚：
+- 整体回到 v1.0.2：`git checkout v1.0.2`
+- 单项回滚：删除 `wait_bootstrap` 调用与 `reset-failed` 行

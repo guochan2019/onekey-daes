@@ -15,7 +15,7 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.2"
+SCRIPT_VER="1.0.3"
 REPO="skylink9119/DaeStudio"
 FALLBACK_VER="v2.0.6"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
@@ -159,7 +159,8 @@ check_port_conflict() {
     case "$ans" in
       y|Y)
         systemctl disable --now daed 2>/dev/null || true
-        info "  ✓ daed 已停止并禁用（恢复命令: systemctl enable --now daed）"
+        systemctl reset-failed daed 2>/dev/null || true
+        info "  ✓ daed 已停止并禁用（恢复命令: systemctl reset-failed daed; systemctl enable --now daed）"
         ;;
       *)
         err "已取消：请先手动停止/禁用 daed 再安装"
@@ -167,10 +168,15 @@ check_port_conflict() {
     esac
   fi
 
-  if ss -lntp 2>/dev/null | grep -q ":${PORT} "; then
-    echo ""
-    ss -lntp 2>/dev/null | grep ":${PORT} " || true
-    err "端口 ${PORT} 已被其他进程占用，请先释放"
+  local listeners
+  listeners=$(ss -lntp 2>/dev/null | grep ":${PORT} " || true)
+  if [ -n "$listeners" ]; then
+    if echo "$listeners" | grep -q "${SVC}"; then
+      info "  端口 ${PORT} 由已安装的 ${SVC} 自身占用（升级场景，正常）"
+    else
+      echo "$listeners"
+      err "端口 ${PORT} 已被其他进程占用，请先释放"
+    fi
   fi
 }
 
@@ -238,6 +244,23 @@ wait_panel() {
   return 1
 }
 
+# ---------- 等待面板后台补齐内核与地理数据 ----------
+# 面板启动后会在后台联网补齐 dae 内核与 GeoIP/GeoSite，这里等待其完成再下结论
+wait_bootstrap() {
+  local n=0
+  info "=== 等待面板后台补齐 dae 内核与地理数据（最多 180 秒）==="
+  while [ "$n" -lt 36 ]; do
+    n=$((n + 1))
+    if [ -x "$CORE" ] && [ -s "$GEO_DIR/geoip.dat" ] && [ -s "$GEO_DIR/geosite.dat" ]; then
+      info "  ✓ 内核与地理数据已就绪（等待约 $(( (n - 1) * 5 )) 秒）"
+      return 0
+    fi
+    sleep 5
+  done
+  warn "  180 秒内未完全就绪（可能网络受限），可稍后重跑本脚本选 3 手动补齐"
+  return 1
+}
+
 # ---------- 安装/升级 .deb ----------
 install_deb() {
   local deb="$1" apt_args=()
@@ -299,6 +322,8 @@ do_install_online() {
   install_deb "$tmp/${SVC}_${ver}_${ARCH}.deb"
   rm -rf "$tmp"
 
+  wait_bootstrap || true
+
   info "=== 5/5 检查结果 ==="
   print_summary
 }
@@ -351,6 +376,8 @@ SERVICEEOF
       wait_panel || warn "面板未在 20 秒内响应"
       ;;
   esac
+
+  wait_bootstrap || true
 
   print_summary
 }
