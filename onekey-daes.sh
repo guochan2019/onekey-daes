@@ -20,7 +20,7 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.5"
+SCRIPT_VER="1.0.6"
 REPO="skylink9119/DaeStudio"
 FALLBACK_VER="v2.0.7"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
@@ -31,6 +31,8 @@ SVC="daed-next"
 PORT="2023"
 BACKUP_DIR="/root"
 GEO_DIR="/usr/share/dae"
+LEGACY_GEO="/usr/share/v2ray"        # 旧 onekey-daed 安装的 GeoIP/GeoSite
+LEGACY_ASSET="/usr/share/daed"       # 旧 daed 的软链目录
 
 export DEBIAN_FRONTEND=noninteractive
 
@@ -492,6 +494,61 @@ do_uninstall() {
   exit 0
 }
 
+# ---------- 清理旧 daed 遗留的 GeoIP/GeoSite ----------
+do_cleanup_legacy_geo() {
+  local size=0 legacy_found=false
+
+  info "=== 清理旧 daed 遗留的 GeoSite / GeoIP ==="
+
+  if [ -d "$LEGACY_GEO" ] && [ -s "$LEGACY_GEO/geoip.dat" ]; then
+    legacy_found=true
+    size=$((size + $(du -sm "$LEGACY_GEO" 2>/dev/null | awk '{print $1}')))
+  fi
+  [ -d "$LEGACY_ASSET" ] && legacy_found=true
+
+  if [ "$legacy_found" = false ]; then
+    info "  未发现旧 daed 遗留数据（${LEGACY_GEO} / ${LEGACY_ASSET} 不存在）"
+    return 0
+  fi
+
+  # 安全护栏 1：旧 daed / mosdns / v2ray 等可能在共享这份数据
+  if systemctl is-active --quiet daed mosdns v2ray xray sing-box 2>/dev/null; then
+    warn "检测到 daed/mosdns/v2ray/xray/sing-box 服务在运行，可能正在使用 ${LEGACY_GEO}"
+    warn "为避免误删，已中止。请先停止相关服务，或手动确认后再删除。"
+    return 1
+  fi
+
+  # 安全护栏 2：当前 daes 的 geo 必须已就位，否则删完就没有可用数据
+  if [ ! -s "$GEO_DIR/geoip.dat" ] || [ ! -s "$GEO_DIR/geosite.dat" ]; then
+    warn "当前 DaeStudio 的 geo 数据不完整（${GEO_DIR}），请先在菜单 3 补齐后再清理"
+    return 1
+  fi
+
+  # 安全护栏 3：配置里仍有引用则不删
+  if grep -rIqs "$LEGACY_GEO" /etc/dae /etc/systemd/system /usr/local/bin 2>/dev/null; then
+    warn "仍有配置引用 ${LEGACY_GEO}，已中止（先移除引用再清理）"
+    return 1
+  fi
+
+  info "  将删除:"
+  [ -d "$LEGACY_GEO" ] && info "    ${LEGACY_GEO}（约 ${size}MB，旧 daed 的 GeoIP/GeoSite）"
+  [ -d "$LEGACY_ASSET" ] && info "    ${LEGACY_ASSET}（旧 daed 的软链目录）"
+
+  echo -n "确认清理? [y/N] "
+  read -r ans </dev/tty
+  case "$ans" in
+    y|Y) ;;
+    *) info "  已取消"; return 0 ;;
+  esac
+
+  rm -f "$LEGACY_ASSET/geoip.dat" "$LEGACY_ASSET/geosite.dat" 2>/dev/null || true
+  rmdir "$LEGACY_ASSET" 2>/dev/null || rm -rf "$LEGACY_ASSET"
+  rm -rf "$LEGACY_GEO"
+
+  info "  ✓ 已清理，释放约 ${size}MB"
+  df -h / | tail -1
+}
+
 # =================== 主菜单 ===================
 # 优先用 dpkg 架构（i386 用户态可能跑在 x86_64 内核上）
 ARCH=$(dpkg --print-architecture 2>/dev/null || true)
@@ -522,9 +579,10 @@ echo "  2. 安装 / 升级 DaeStudio（本地 .deb / 二进制）"
 echo "  3. 补齐 dae 内核与地理数据（联网）"
 echo "  4. 查看状态 / 兼容性检查"
 echo "  5. 卸载 DaeStudio"
+echo "  6. 清理旧 daed 遗留的 GeoSite / GeoIP"
 echo "  0. 退出"
 echo ""
-read -r -p "请输入选项 (0-5): " ACTION </dev/tty
+read -r -p "请输入选项 (0-6): " ACTION </dev/tty
 echo ""
 
 case "$ACTION" in
@@ -533,6 +591,7 @@ case "$ACTION" in
   3) do_bootstrap ;;
   4) do_status ;;
   5) do_uninstall ;;
+  6) do_cleanup_legacy_geo ;;
   0) info "已退出"; exit 0 ;;
   *) err "无效选项: ${ACTION}" ;;
 esac

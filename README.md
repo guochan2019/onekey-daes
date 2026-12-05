@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.4**（2026-12-06）
+> 版本：**v1.0.6**（2026-12-06）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[skylink9119/DaeStudio](https://github.com/skylink9119/DaeStudio)（MIT，Go 单二进制，二进制名 `daed-next`）
@@ -66,6 +66,7 @@ bash onekey-daes.sh
 | 3 | 补齐 dae 内核 + GeoIP/GeoSite（`daed-next -bootstrap-env`，最长 4 分钟） |
 | 4 | 状态 / 配置兼容性检查 |
 | 5 | 卸载（默认保留 `config.dae`，可选删面板数据） |
+| 6 | 清理旧 daed 遗留的 GeoSite/GeoIP（`/usr/share/v2ray` + `/usr/share/daed`，带安全护栏） |
 | 0 | 退出 |
 
 ### 安装流程
@@ -239,3 +240,19 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 回滚：
 - 整体回到 v1.0.3：`git checkout v1.0.3`
 - 单项回滚：`FALLBACK_VER` 改回 `v2.0.6`
+
+**2026-12-06 v1.0.6（新增旧 daed GEO 清理）**
+
+背景：旧 `onekey-daed.sh` 把 GeoIP/GeoSite 装在 `/usr/share/v2ray`，并用软链挂到 `/usr/share/daed`；迁到 DaeStudio 后这两个目录不再被使用（新版 dae 读 `/usr/share/dae`），50.2 上遗留约 27MB。
+
+新增菜单 6「清理旧 daed 遗留的 GeoSite / GeoIP」：
+
+- 目标：`/usr/share/v2ray`（geoip.dat + geosite.dat）、`/usr/share/daed`（软链目录）
+- 安全护栏：
+  1. `daed` / `mosdns` / `v2ray` / `xray` / `sing-box` 任一在运行 → 中止（可能在共享这份数据）
+  2. 当前 `/usr/share/dae` 的 geoip/geosite 不完整 → 中止（避免删完无数据可用）
+  3. `/etc/dae`、`/etc/systemd/system`、`/usr/local/bin` 仍有 `/usr/share/v2ray` 引用 → 中止
+- 无遗留时直接提示，不报错
+- 删除前展示占用大小并要求确认（默认 N）
+
+回滚：删除操作不可回滚；如需保留旧 daed 的 geo 数据，不要执行菜单 6（旧数据可由旧 daed 脚本重新下载）。
