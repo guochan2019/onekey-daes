@@ -52,8 +52,14 @@ DaeStudio 与 daed 默认端口同为 `:2023`，且共用 `/etc/dae/config.dae`�
 > 需要 root；内核需 Linux 5.17+ 且启用 eBPF。
 
 ```bash
-# 一键直达（推荐）
-bash <(wget -qO- https://raw.githubusercontent.com/guochan2019/onekey-daes/main/onekey-daes.sh)
+# 一键直达（推荐，永远取最新版，无需改版本号）
+bash <(wget -qO- https://github.com/guochan2019/onekey-daes/releases/latest/download/onekey-daes.sh)
+
+# 网络受限时走代理（加时间戳防缓存）
+bash <(wget -qO- "https://gh-proxy.com/https://github.com/guochan2019/onekey-daes/releases/latest/download/onekey-daes.sh?v=$(date +%s)")
+
+# 排障：固定某个版本（内容不变）
+bash <(wget -qO- https://github.com/guochan2019/onekey-daes/releases/download/v1.0.6/onekey-daes.sh)
 
 # 或本地运行
 bash onekey-daes.sh
