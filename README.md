@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.7**（2026-12-08）
+> 版本：**v1.0.8**（2026-12-08）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)（DaeStudio 下游构建，MIT，Go 单二进制，二进制名 `daed-next`）
@@ -284,3 +284,11 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 - 整体回到 v1.0.6：`git checkout v1.0.6`
 - 单项回滚：`REPO` 改回 `skylink9119/DaeStudio`、`FALLBACK_VER` 改回 `v2.0.7`
 - 面板回滚上游：`dpkg -i daed-next_2.0.9_amd64.deb`（上游 release）
+
+**2026-12-08 v1.0.8（后备版本跟上 v2.0.10）**
+
+- `FALLBACK_VER`：`v2.0.9` → `v2.0.10`
+- 背景：daed-next 发布 v2.0.10（概览页实时吞吐行上移），GitHub API 不可用时的后备版本需要同步
+- 无逻辑改动
+
+回滚：`FALLBACK_VER` 改回 `v2.0.9`，或 `git checkout v1.0.7`。

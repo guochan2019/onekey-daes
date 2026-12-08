@@ -20,9 +20,9 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.7"
+SCRIPT_VER="1.0.8"
 REPO="guochan2019/daed-next"
-FALLBACK_VER="v2.0.9"          # GitHub API 不可用时的后备版本
+FALLBACK_VER="v2.0.10"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
 DATA_DIR="/etc/dae/daed-next"
 CONF="/etc/dae/config.dae"
