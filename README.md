@@ -1,9 +1,9 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.6**（2026-12-06）
+> 版本：**v1.0.7**（2026-12-08）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
-> 目标项目：[skylink9119/DaeStudio](https://github.com/skylink9119/DaeStudio)（MIT，Go 单二进制，二进制名 `daed-next`）
+> 目标项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)（DaeStudio 下游构建，MIT，Go 单二进制，二进制名 `daed-next`）
 > 定位：`daed` 已归档（2026-09-24，末版 v2.1.1）后的接替面板，直接管理 dae 内核。
 
 ## 一、为什么需要它
@@ -12,7 +12,8 @@
 |---|---|
 | `daeuniverse/dae`（内核） | 活跃，AGPL-3.0，最新 v2.1.3（2026-11-21） |
 | `daeuniverse/daed`（旧面板） | **已归档**，不再适配新内核 |
-| `skylink9119/DaeStudio` | 2026-11-25 创建，MIT，活跃开发 |
+| `skylink9119/DaeStudio` | 上游，2026-11-25 创建，MIT，活跃开发 |
+| `guochan2019/daed-next` | **本脚本安装源**，上游 v2.0.9 + 入口测速补丁 |
 
 DaeStudio 与 daed 默认端口同为 `:2023`，且共用 `/etc/dae/config.dae`，因此**不能并行运行**；本脚本负责停 daed、装面板、备份与回滚提示。
 
@@ -262,3 +263,24 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 - 删除前展示占用大小并要求确认（默认 N）
 
 回滚：删除操作不可回滚；如需保留旧 daed 的 geo 数据，不要执行菜单 6（旧数据可由旧 daed 脚本重新下载）。
+
+**2026-12-08 v1.0.7（切换到下游自维护仓库）**
+
+背景：上游作者不处理外部 PR（3 个 PR 零合并、14 个 issue 零回复），入口测速对手动节点的一刀切限制无法通过上游合并解决。改为自维护下游构建。
+
+变更：
+
+- `REPO`：`skylink9119/DaeStudio` → `guochan2019/daed-next`
+- `FALLBACK_VER`：`v2.0.7` → `v2.0.9`
+- 安装包命名与 `SHA256SUMS` 校验逻辑不变（`daed-next_<ver>_<arch>.deb`）
+- 面板自更新地址由构建时注入：`DefaultUpdateRepo=guochan2019/daed-next`
+
+下游补丁（相对上游 v2.0.9）：
+
+- 手动添加的私网 / CGNAT（Tailscale 100.64/10）节点可参与入口测速；订阅节点仍拒绝，回环 / 链路本地 / 组播始终拒绝
+- 私网 / CGNAT 目标不再触发 <2ms 的“疑似透明代理拦截”判定
+
+回滚：
+- 整体回到 v1.0.6：`git checkout v1.0.6`
+- 单项回滚：`REPO` 改回 `skylink9119/DaeStudio`、`FALLBACK_VER` 改回 `v2.0.7`
+- 面板回滚上游：`dpkg -i daed-next_2.0.9_amd64.deb`（上游 release）

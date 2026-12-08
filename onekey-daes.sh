@@ -9,7 +9,7 @@ cd /tmp
 # onekey-daes — DaeStudio (daed-next) 一键安装/升级/卸载脚本
 # 适用环境: Debian 12/13 (VM / LXC)
 # 功能: 安装 DaeStudio —— daed 归档后的 dae Web 管理面板
-# 项目: https://github.com/skylink9119/DaeStudio
+# 项目: https://github.com/guochan2019/daed-next （DaeStudio 下游构建）
 # 注意: 与 daed 默认端口相同(:2023)，安装前需停用 daed
 # ============================================================
 set -e
@@ -20,9 +20,9 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.6"
-REPO="skylink9119/DaeStudio"
-FALLBACK_VER="v2.0.7"          # GitHub API 不可用时的后备版本
+SCRIPT_VER="1.0.7"
+REPO="guochan2019/daed-next"
+FALLBACK_VER="v2.0.9"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
 DATA_DIR="/etc/dae/daed-next"
 CONF="/etc/dae/config.dae"
@@ -561,7 +561,7 @@ esac
 echo ""
 echo "========================================"
 echo "  DaeStudio 一键安装/升级/卸载脚本 v${SCRIPT_VER}"
-echo "  https://github.com/skylink9119/DaeStudio"
+echo "  https://github.com/guochan2019/daed-next"
 echo "========================================"
 echo ""
 
