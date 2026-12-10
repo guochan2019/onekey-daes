@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.10**（2026-12-10）
+> 版本：**v1.0.11**（2026-12-10）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)（DaeStudio 下游构建，MIT，Go 单二进制，二进制名 `daed-next`）
@@ -34,8 +34,8 @@ DaeStudio 与 daed 默认端口同为 `:2023`，且共用 `/etc/dae/config.dae`�
 |---|---|
 | 面板二进制 | `/usr/local/bin/daed-next` |
 | systemd 单元 | `/lib/systemd/system/daed-next.service` |
-| 面板数据（state/快照） | `/etc/dae/daed-next/` |
-| 配置 | `/etc/dae/config.dae` |
+| 面板数据（state/快照） | `/opt/daes/daed-next/`（`/etc/dae` -> `/opt/daes`） |
+| 配置 | `/opt/daes/config.dae`（`/etc/dae` -> `/opt/daes`） |
 | dae 内核 | `/usr/bin/dae`（`-dae-bin` 指定） |
 | GeoIP / GeoSite | `/usr/share/dae/{geoip.dat,geosite.dat}` |
 | 端口 | `:2023` |
@@ -312,3 +312,17 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 - 实测 50.5 LXC：停服务 + `umount /sys/fs/bpf` 后 `systemctl start bpffs.service` 能重新挂载为 `bpf_fs`，`dae` 启动、DNS 正常
 
 回滚：`git checkout v1.0.9`；或删除 `/etc/systemd/system/bpffs.service` 并 `systemctl disable bpffs.service`（重启后需手动挂载）。
+
+**2026-12-10 v1.0.11（配置目录迁到 /opt/daes）**
+
+- 目标：配置、state、快照统一落在 `/opt/daes`，备份单个目录即可
+- 做法：把真实的 `/etc/dae` 移到 `/opt/daes`，再建符号链接 `/etc/dae -> /opt/daes`；daed-next 内部硬编码的 `/etc/dae`（`.skip-core-bootstrap`、`configPath` 判断）继续有效，不修改上游代码和 systemd 单元
+- 安装/升级/菜单 3 开始时调用 `ensure_storage`：
+  - `/etc/dae` 已是正确符号链接 → 跳过
+  - `/etc/dae` 是真实目录且 `/opt/daes` 不存在 → 停服务、迁移、建链接
+  - 两边都非空 → 报错并要求手动合并，避免覆盖配置
+- 备份改为 `tar -C /opt daes`，备份文件仍放 `/root/daes-backup-*.tar.gz`
+- 卸载提示改为 `/opt/daes/daed-next`、`/opt/daes/config.dae`
+- 实测 50.2：迁移后面板仍写 `/opt/daes/config.dae`，`dae` 正常启动，百度/Google 200
+
+回滚：停 `daed-next dae`，`rm /etc/dae`，`mv /opt/daes /etc/dae`，再启动；或 `git checkout v1.0.10`。

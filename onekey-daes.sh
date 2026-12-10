@@ -20,7 +20,7 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.10"
+SCRIPT_VER="1.0.11"
 REPO="guochan2019/daed-next"
 FALLBACK_VER="v2.0.10"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
@@ -30,6 +30,7 @@ CORE="/usr/bin/dae"
 SVC="daed-next"
 PORT="2023"
 BACKUP_DIR="/root"
+STORAGE_DIR="/opt/daes"
 GEO_DIR="/usr/share/dae"
 LEGACY_GEO="/usr/share/v2ray"        # 旧 onekey-daed 安装的 GeoIP/GeoSite
 LEGACY_ASSET="/usr/share/daed"       # 旧 daed 的软链目录
@@ -252,11 +253,58 @@ check_config_compat() {
   fi
 }
 
+# ---------- 存储目录：/opt/daes（保留 /etc/dae 默认路径） ----------
+ensure_storage() {
+  local legacy="/etc/dae" storage="$STORAGE_DIR" target=""
+
+  if [ -L "$legacy" ]; then
+    target=$(readlink -f "$legacy" 2>/dev/null || true)
+    if [ "$target" = "$storage" ]; then
+      chmod 700 "$storage" 2>/dev/null || true
+      info "  ✓ 配置目录: ${storage}（${legacy} -> ${storage}）"
+      return 0
+    fi
+    warn "${legacy} 已指向 ${target:-未知路径}，跳过自动迁移"
+    return 0
+  fi
+
+  if [ -d "$legacy" ]; then
+    if [ -d "$storage" ] && [ -n "$(ls -A "$storage" 2>/dev/null)" ]; then
+      err "${legacy} 与 ${storage} 同时存在且均非空，请先手动合并（保留一套 config.dae/state.json）后重试"
+    fi
+    info "=== 迁移配置目录到 ${storage} ==="
+    systemctl stop "$SVC" dae 2>/dev/null || true
+    mkdir -p /opt
+    [ -d "$storage" ] && rmdir "$storage" 2>/dev/null || true
+    mv "$legacy" "$storage"
+    ln -s "$storage" "$legacy"
+  else
+    mkdir -p "$storage"
+    ln -s "$storage" "$legacy"
+  fi
+
+  chmod 700 "$storage"
+  info "  ✓ 配置目录: ${storage}（${legacy} -> ${storage}）"
+}
+
 # ---------- 备份现有数据 ----------
 backup_existing() {
   local stamp backup
   stamp=$(date +%Y%m%d_%H%M%S)
   backup="${BACKUP_DIR}/daes-backup-${stamp}.tar.gz"
+  if [ -d "$STORAGE_DIR" ]; then
+    info "=== 备份现有配置与面板数据 ==="
+    tar -czf "$backup" -C /opt daes 2>/dev/null || true
+    if [ -s "$backup" ]; then
+      chmod 600 "$backup"
+      info "  ✓ ${backup}"
+    else
+      rm -f "$backup"
+      warn "  ⚠ 备份失败（可能尚无数据），继续"
+    fi
+    return 0
+  fi
+
   local items=()
   [ -d "$DATA_DIR" ] && items+=("dae/daed-next")
   [ -f "$CONF" ] && items+=("dae/config.dae")
@@ -360,6 +408,7 @@ do_install_online() {
   esac
 
   info "=== 4/5 备份并安装 ==="
+  ensure_storage
   backup_existing
   install_deb "$tmp/${SVC}_${ver}_${ARCH}.deb"
   rm -rf "$tmp"
@@ -378,6 +427,7 @@ do_install_local() {
   [ -f "$path" ] || err "文件不存在: ${path}"
 
   check_kernel
+  ensure_storage
   check_port_conflict
   check_config_compat
   command -v curl >/dev/null 2>&1 || apt-get install -y -qq curl wget >/dev/null
@@ -427,6 +477,7 @@ SERVICEEOF
 # ---------- 补齐 dae 内核与地理数据 ----------
 do_bootstrap() {
   [ -x "$BIN" ] || err "DaeStudio 未安装，请先执行安装"
+  ensure_storage
   info "=== 检查并补齐 dae 内核 / GeoIP / GeoSite ==="
   info "  联网补齐最多等待 4 分钟..."
   if "$BIN" -bootstrap-env; then
@@ -453,6 +504,7 @@ do_status() {
   info "开机自启:   ${boot_state}"
   info "监听端口:   $(ss -lntp 2>/dev/null | grep ":${PORT} " >/dev/null && echo ":${PORT} 监听中" || echo ":${PORT} 未监听")"
   info "配置文件:   ${CONF} $([ -f "$CONF" ] && echo '✓' || echo '✗')"
+  info "配置目录:   ${STORAGE_DIR} $([ -d "$STORAGE_DIR" ] && echo '✓' || echo '✗')"
   info "面板数据:   ${DATA_DIR} $([ -d "$DATA_DIR" ] && echo "✓ ($(du -sh "$DATA_DIR" 2>/dev/null | awk '{print $1}'))" || echo '✗')"
   local cv
   cv=$(core_version)
@@ -476,6 +528,7 @@ print_summary() {
   info " 面板版本:   ${ver:-未知}"
   info " 安装路径:   ${BIN}"
   info " 数据目录:   ${DATA_DIR}"
+  info " 配置目录:   ${STORAGE_DIR}（/etc/dae -> ${STORAGE_DIR}）"
   info " 配置文件:   ${CONF}"
   info " 服务名称:   ${SVC}"
   info ""
@@ -509,15 +562,15 @@ do_uninstall() {
   systemctl daemon-reload 2>/dev/null || true
   rm -f "$BIN"
 
-  echo -n "是否删除面板数据 ${DATA_DIR}（含状态与快照）? [y/N] "
+  echo -n "是否删除面板数据 ${STORAGE_DIR}/daed-next（含状态与快照）? [y/N] "
   read -r ans </dev/tty
   case "$ans" in
     y|Y) rm -rf "$DATA_DIR"; info "  ✓ 面板数据已删除" ;;
-    *)   info "  面板数据已保留: ${DATA_DIR}" ;;
+    *)   info "  面板数据已保留: ${STORAGE_DIR}/daed-next" ;;
   esac
 
   info "✓ DaeStudio 已卸载"
-  info "  配置文件 ${CONF} 已保留（未删除）"
+  info "  配置文件 ${STORAGE_DIR}/config.dae 已保留（未删除）"
   info "  dae 内核 ${CORE} 与 GEO 数据 ${GEO_DIR} 已保留"
   if [ -f /usr/share/daestudio/uninstall.sh ]; then
     info "  官方分范围卸载脚本: sh /usr/share/daestudio/uninstall.sh {panel|core|purge --yes}"
@@ -560,7 +613,7 @@ do_cleanup_legacy_geo() {
   fi
 
   # 安全护栏 3：配置里仍有引用则不删
-  if grep -rIqs "$LEGACY_GEO" /etc/dae /etc/systemd/system /usr/local/bin 2>/dev/null; then
+  if grep -rIqs "$LEGACY_GEO" /etc/dae "$STORAGE_DIR" /etc/systemd/system /usr/local/bin 2>/dev/null; then
     warn "仍有配置引用 ${LEGACY_GEO}，已中止（先移除引用再清理）"
     return 1
   fi
