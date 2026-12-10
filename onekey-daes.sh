@@ -20,7 +20,7 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.11"
+SCRIPT_VER="1.0.12"
 REPO="guochan2019/daed-next"
 FALLBACK_VER="v2.0.10"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
@@ -351,6 +351,18 @@ wait_bootstrap() {
   return 1
 }
 
+# ---------- 确保 dae 内核开机自启并运行 ----------
+enable_dae_core() {
+  systemctl enable dae >/dev/null 2>&1 || true
+  if systemctl is-active --quiet dae; then
+    info "  ✓ dae 内核运行中，已设为开机自启"
+  elif systemctl start dae >/dev/null 2>&1; then
+    info "  ✓ dae 内核已启动，并设为开机自启"
+  else
+    warn "  ⚠ dae 内核启动失败，请查看 journalctl -u dae"
+  fi
+}
+
 # ---------- 安装/升级 .deb ----------
 install_deb() {
   local deb="$1" apt_args=()
@@ -368,6 +380,7 @@ install_deb() {
   systemctl restart "$SVC" || true
   sleep 2
   wait_panel || warn "面板未在 20 秒内响应 http://127.0.0.1:${PORT}/"
+  enable_dae_core
 }
 
 # ---------- 安装/升级（在线） ----------
@@ -466,6 +479,7 @@ SERVICEEOF
       systemctl restart "$SVC"
       sleep 2
       wait_panel || warn "面板未在 20 秒内响应"
+      enable_dae_core
       ;;
   esac
 

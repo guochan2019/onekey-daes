@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.11**（2026-12-10）
+> 版本：**v1.0.12**（2026-12-10）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)（DaeStudio 下游构建，MIT，Go 单二进制，二进制名 `daed-next`）
@@ -326,3 +326,14 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 - 实测 50.2：迁移后面板仍写 `/opt/daes/config.dae`，`dae` 正常启动，百度/Google 200
 
 回滚：停 `daed-next dae`，`rm /etc/dae`，`mv /opt/daes /etc/dae`，再启动；或 `git checkout v1.0.10`。
+
+**2026-12-10 v1.0.12（dae 开机自启）**
+
+- 问题：脚本只 `systemctl enable daed-next`，没有 enable `dae`。面板重启或系统重启后，daed-next 起来但 dae 仍是 `inactive (dead)`；面板 200、`stats.running=false`，Google 等代理流量失败，直连仍正常。
+- 修复：安装/升级完成后调用 `enable_dae_core`：
+  - `systemctl enable dae`
+  - 若 dae 未运行则 `systemctl start dae`
+  - 启动失败打印 `journalctl -u dae` 提示，不中断安装
+- 覆盖路径：在线 .deb 安装、本地 .deb / 二进制安装
+- 验证：`bash -n` / `shellcheck -S warning` 通过；56 实机待验证
+- 回滚：`git checkout v1.0.11`
