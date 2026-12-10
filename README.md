@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.9**（2026-12-10）
+> 版本：**v1.0.10**（2026-12-10）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)（DaeStudio 下游构建，MIT，Go 单二进制，二进制名 `daed-next`）
@@ -298,6 +298,17 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 - 问题：LXC 重启后 `/sys/fs/bpf` 不再是 bpffs（systemd 在容器内跳过该挂载），`dae` 启动报 `bpf pin root /sys/fs/bpf is not a bpffs mount`
 - 修复：`check_kernel` 检测到容器环境时，挂载 `/sys/fs/bpf` 后写入 `/etc/fstab`（已有条目则跳过），保证下次重启自动挂载
 - 非容器（KVM/物理机）不写 fstab，仍由 systemd 启动时自动挂载
-- 实测 50.5 LXC：fstab 条目生效；50.2 KVM：`bpf on /sys/fs/bpf type bpf ... mode=700`，不受影响
+- 实测 50.5 LXC：手工 `mount -a` 可挂载，但重启后仍失败（原因见 v1.0.10）；50.2 KVM：`bpf on /sys/fs/bpf type bpf ... mode=700`，不受影响
 
 回滚：`git checkout v1.0.8`，或删除脚本写入的 `/etc/fstab` 中 `bpffs /sys/fs/bpf bpf defaults,nofail 0 0` 一行（容器重启后需手动挂载）。
+
+**2026-12-10 v1.0.10（改用 bpffs.service，修正 v1.0.9 的 fstab 方案）**
+
+- 问题：v1.0.9 写入 `/etc/fstab` 无效。systemd 拒绝为 API 文件系统创建挂载单元，启动日志：
+  `Cannot create mount unit for API file system '/sys/fs/bpf'. Refusing.`
+  同时 `systemd-remount-fs` 报 `/sys/fs/bpf: mount point not mounted or bad option`
+- 修复：容器内改为创建并启用 `/etc/systemd/system/bpffs.service`（oneshot，`Before=dae.service`），启动时执行 `mountpoint -q /sys/fs/bpf || mount -t bpf bpffs /sys/fs/bpf`
+- 同时删除 v1.0.9 写入的 `/etc/fstab` 条目，避免每次启动报错
+- 实测 50.5 LXC：停服务 + `umount /sys/fs/bpf` 后 `systemctl start bpffs.service` 能重新挂载为 `bpf_fs`，`dae` 启动、DNS 正常
+
+回滚：`git checkout v1.0.9`；或删除 `/etc/systemd/system/bpffs.service` 并 `systemctl disable bpffs.service`（重启后需手动挂载）。

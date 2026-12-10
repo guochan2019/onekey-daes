@@ -20,7 +20,7 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.9"
+SCRIPT_VER="1.0.10"
 REPO="guochan2019/daed-next"
 FALLBACK_VER="v2.0.10"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
@@ -160,13 +160,29 @@ check_kernel() {
     fi
   fi
 
-  # 容器内 systemd 不会自动挂载 bpffs，写入 fstab 保证重启后仍在
-  if [ "$in_container" -eq 1 ] && \
-     ! grep -qE '^[^#]*[[:space:]]/sys/fs/bpf[[:space:]]' /etc/fstab 2>/dev/null; then
-    if echo 'bpffs /sys/fs/bpf bpf defaults,nofail 0 0' >> /etc/fstab; then
-      info "  ✓ 已写入 /etc/fstab（容器重启后自动挂载 bpffs）"
+  # 容器内 systemd 不会自动挂载 bpffs；fstab 条目会被 systemd 以 API 文件系统拒绝，
+  # 改用 oneshot service 在 dae 启动前挂载。
+  if [ "$in_container" -eq 1 ]; then
+    sed -i '\|^bpffs /sys/fs/bpf |d' /etc/fstab 2>/dev/null || true
+    cat > /etc/systemd/system/bpffs.service <<'BPFFS_EOF'
+[Unit]
+Description=Mount bpffs for dae
+After=local-fs.target
+Before=dae.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "mountpoint -q /sys/fs/bpf || mount -t bpf bpffs /sys/fs/bpf"
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+BPFFS_EOF
+    systemctl daemon-reload
+    if systemctl enable --now bpffs.service >/dev/null 2>&1; then
+      info "  ✓ bpffs.service 已启用（容器重启后自动挂载）"
     else
-      warn "  写入 /etc/fstab 失败，容器重启后需手动挂载 /sys/fs/bpf"
+      warn "  bpffs.service 启用失败，重启后需手动挂载 /sys/fs/bpf"
     fi
   fi
 
