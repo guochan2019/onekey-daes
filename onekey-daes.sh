@@ -20,7 +20,7 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.8"
+SCRIPT_VER="1.0.9"
 REPO="guochan2019/daed-next"
 FALLBACK_VER="v2.0.10"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
@@ -145,10 +145,29 @@ check_kernel() {
     info "  ✓ 内核 BTF 正常"
   fi
 
+  local in_container=0
+  if systemd-detect-virt --container --quiet 2>/dev/null; then
+    in_container=1
+  fi
+
   if ! mountpoint -q /sys/fs/bpf 2>/dev/null; then
     warn "/sys/fs/bpf 未挂载，尝试挂载..."
     mkdir -p /sys/fs/bpf
-    mount -t bpf bpf /sys/fs/bpf 2>/dev/null || warn "  挂载失败，dae 首次启动时可能自行处理"
+    if mount -t bpf bpf /sys/fs/bpf 2>/dev/null; then
+      info "  ✓ /sys/fs/bpf 已挂载"
+    else
+      warn "  挂载失败；LXC 需确认容器有挂载 bpffs 的权限"
+    fi
+  fi
+
+  # 容器内 systemd 不会自动挂载 bpffs，写入 fstab 保证重启后仍在
+  if [ "$in_container" -eq 1 ] && \
+     ! grep -qE '^[^#]*[[:space:]]/sys/fs/bpf[[:space:]]' /etc/fstab 2>/dev/null; then
+    if echo 'bpffs /sys/fs/bpf bpf defaults,nofail 0 0' >> /etc/fstab; then
+      info "  ✓ 已写入 /etc/fstab（容器重启后自动挂载 bpffs）"
+    else
+      warn "  写入 /etc/fstab 失败，容器重启后需手动挂载 /sys/fs/bpf"
+    fi
   fi
 
   if [ -f /proc/sys/net/ipv4/ip_forward ] && [ "$(cat /proc/sys/net/ipv4/ip_forward)" != "1" ]; then
