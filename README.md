@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.14**（2026-12-12）
+> 版本：**v1.0.15**（2026-12-12）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)（DaeStudio 下游构建，MIT，Go 单二进制，二进制名 `daed-next`）
@@ -365,3 +365,11 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 - 这解决旧配置已经存在、`logLevel` 已经是 `debug` 时升级到 v2.0.12 不会生成 native API block 的问题。
 - 验证：`bash -n`；CT 105 安装 v2.0.12 后 state POST 生成 API block，`127.0.0.1:9527` 监听成功；daed-next 单测覆盖 native API 解析与聚合。
 - 回滚：整体 `git checkout v1.0.13`；单项回滚：`FALLBACK_VER` 改回 `v2.0.11`，恢复 `ensure_client_telemetry()` 的 debug 早退分支；主机侧不需要单独删除 API block，daed-next 的旧渲染器不会生成它，但保留也无副作用。
+
+**2026-12-12 v1.0.15（daed-next v2.0.13：速率修复）**
+
+- `FALLBACK_VER`：`v2.0.12` → `v2.0.13`；`SCRIPT_VER`：`1.0.14` → `1.0.15`。
+- 仅跟进 daed-next 的速率计算修复：v2.0.12 读取 native API 的 `*_bytes_per_second`，但 dae 当前 `/api/v1/connections` 并不填这两个字段，导致 `uploadBps/downloadBps` 恒为 0；v2.0.13 改为用相邻两次采样的字节差 / 时间差计算。
+- 首次观察到某条 flow 时速率保持 0（避免把连接生命周期总量误报成瞬时速率），第二次采样开始出速率。
+- 验证：`bash -n`；daed-next 单测覆盖增量与速率；50.3 升级后 `activeConns`、`totalUpload`、`totalDownload` 有值，活跃下载时 `uploadBps/downloadBps` 非 0。
+- 回滚：整体 `git checkout v1.0.14`；单项回滚：`FALLBACK_VER` 改回 `v2.0.12`，主机重装 v2.0.12 即可恢复旧统计行为（速率可能恒 0）。
