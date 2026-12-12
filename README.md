@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.16**（2026-12-12）
+> 版本：**v1.0.17**（2026-12-12）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)（DaeStudio 下游构建，MIT，Go 单二进制，二进制名 `daed-next`）
@@ -380,3 +380,10 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 - `check_config_compat()` 不再对 `api { }` 发出“DaeStudio 不识别、导入后会丢失”的警告：该块由 daed-next v2.0.12+ 渲染器自动生成并管理，属于正常配置。
 - 验证：`bash -n`；50.3 升级 v2.0.13 后不再出现该 WARN，`activeConns`/累计流量正常，活跃流出现非零 bps。
 - 回滚：`git checkout v1.0.15`。
+
+**2026-12-12 v1.0.17（daed-next v2.0.14：固定 IP 排序）**
+
+- `FALLBACK_VER`：`v2.0.13` → `v2.0.14`；`SCRIPT_VER`：`1.0.16` → `1.0.17`。
+- 跟进「终端设备」固定按 IP 地址升序排列；移除按下载速率/活跃连接排序的下拉框，避免实时数据刷新时表格行随数值跳动。
+- 验证：`node --test tests/clients.test.mjs` 8/8；`go test ./...` 全绿。
+- 回滚：`git checkout v1.0.16`。
