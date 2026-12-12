@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.17**（2026-12-12）
+> 版本：**v1.0.18**（2026-12-12）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)（DaeStudio 下游构建，MIT，Go 单二进制，二进制名 `daed-next`）
@@ -387,3 +387,12 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 - 跟进「终端设备」固定按 IP 地址升序排列；移除按下载速率/活跃连接排序的下拉框，避免实时数据刷新时表格行随数值跳动。
 - 验证：`node --test tests/clients.test.mjs` 8/8；`go test ./...` 全绿。
 - 回滚：`git checkout v1.0.16`。
+
+**2026-12-12 v1.0.18（daed-next v2.0.15：最近连接时间）**
+
+- `FALLBACK_VER`：`v2.0.14` → `v2.0.15`；`SCRIPT_VER`：`1.0.17` → `1.0.18`。
+- 根因：dae 服务参数带 `--disable-timestamp`，文件日志行没有时间；daed-next 的 `parseClientLine` 因此拿不到 `time`，面板「最近连接」显示 `—`。
+- `ensure_dae_logfile()` 现在会检测已有 drop-in 中的 `--disable-timestamp`，重写为标准 ExecStart（保留 `--logfile` / 轮转参数，去掉 `--disable-timestamp`），再重启 dae。
+- daed-next 新建 unit 的 `--disable-timestamp` 同步移除；新日志行格式为 `[YYYY-MM-DD HH:MM:SS] DEBUG ...`，现有解析器可直接取时间。
+- 验证：CT 105 实测去掉 drop-in 参数后日志出现 `[2026-12-12 03:13:04]`；`[2026-12-04 15:00:07] DEBUG` 的解析测试通过。
+- 回滚：`git checkout v1.0.17`；主机恢复旧 drop-in 的 `--disable-timestamp` 并重启 dae，时间列会再次为空。

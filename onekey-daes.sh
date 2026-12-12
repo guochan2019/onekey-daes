@@ -20,9 +20,9 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.17"
+SCRIPT_VER="1.0.18"
 REPO="guochan2019/daed-next"
-FALLBACK_VER="v2.0.14"          # GitHub API 不可用时的后备版本
+FALLBACK_VER="v2.0.15"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
 DATA_DIR="/etc/dae/daed-next"
 CONF="/etc/dae/config.dae"
@@ -361,7 +361,28 @@ ensure_dae_logfile() {
   [ -n "$unit" ] || return 0
 
   if printf '%s\n' "$unit" | grep -q -- '--logfile'; then
-    info "  ✓ dae 已配置文件日志"
+    # Older versions wrote --disable-timestamp here, which makes every
+    # connection log line time-less and leaves the panel's 最近连接时间 blank.
+    if printf '%s\n' "$unit" | grep -q -- '--disable-timestamp'; then
+      mkdir -p "$dropin_dir" /var/log/dae
+      cat > "$dropin" <<EOF
+[Service]
+ExecStart=
+ExecStart=${CORE} run --logfile /var/log/dae/dae.log --logfile-maxsize 30 --logfile-maxbackups 3 -c ${CONF}
+EOF
+      systemctl daemon-reload
+      if systemctl is-active --quiet dae; then
+        if systemctl restart dae; then
+          info "  ✓ 已启用 dae 日志时间戳（已重启 dae）"
+        else
+          warn "  ⚠ 时间戳配置已写入，但重启失败，请检查 systemctl status dae"
+        fi
+      else
+        info "  ✓ 已启用 dae 日志时间戳"
+      fi
+    else
+      info "  ✓ dae 已配置文件日志"
+    fi
     return 0
   fi
 
@@ -369,7 +390,7 @@ ensure_dae_logfile() {
   cat > "$dropin" <<EOF
 [Service]
 ExecStart=
-ExecStart=${CORE} run --disable-timestamp --logfile /var/log/dae/dae.log --logfile-maxsize 30 --logfile-maxbackups 3 -c ${CONF}
+ExecStart=${CORE} run --logfile /var/log/dae/dae.log --logfile-maxsize 30 --logfile-maxbackups 3 -c ${CONF}
 EOF
 
   systemctl daemon-reload
