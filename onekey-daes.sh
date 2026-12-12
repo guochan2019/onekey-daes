@@ -20,9 +20,9 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.12"
+SCRIPT_VER="1.0.13"
 REPO="guochan2019/daed-next"
-FALLBACK_VER="v2.0.10"          # GitHub API 不可用时的后备版本
+FALLBACK_VER="v2.0.11"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
 DATA_DIR="/etc/dae/daed-next"
 CONF="/etc/dae/config.dae"
@@ -351,8 +351,99 @@ wait_bootstrap() {
   return 1
 }
 
+# ---------- 旁路网关终端遥测：dae 文件日志 ----------
+# 作者面板的客户端路由依赖 dae 的 --logfile；systemd 安装分支默认没有该参数。
+ensure_dae_logfile() {
+  local dropin_dir="/etc/systemd/system/dae.service.d"
+  local dropin="${dropin_dir}/daed-logfile.conf"
+  local unit
+
+  unit=$(systemctl cat dae 2>/dev/null || true)
+  [ -n "$unit" ] || return 0
+
+  if printf '%s\n' "$unit" | grep -q -- '--logfile'; then
+    info "  ✓ dae 已配置文件日志"
+    return 0
+  fi
+
+  mkdir -p "$dropin_dir" /var/log/dae
+  cat > "$dropin" <<EOF
+[Service]
+ExecStart=
+ExecStart=${CORE} run --disable-timestamp --logfile /var/log/dae/dae.log --logfile-maxsize 30 --logfile-maxbackups 3 -c ${CONF}
+EOF
+
+  systemctl daemon-reload
+  if systemctl is-active --quiet dae; then
+    if systemctl restart dae; then
+      info "  ✓ dae 文件日志已启用（已重启 dae）"
+    else
+      warn "  ⚠ dae 文件日志已写入，但重启失败，请检查 systemctl status dae"
+    fi
+  else
+    info "  ✓ dae 文件日志已启用"
+  fi
+}
+
+# ---------- 旁路网关终端遥测：日志级别 ----------
+# PVE/LXC 内核没有 /proc/net/nf_conntrack，面板只能从 dae debug 日志获取逐连接分流。
+ensure_client_telemetry() {
+  [ -r /proc/net/nf_conntrack ] && return 0
+
+  if ! command -v python3 >/dev/null 2>&1; then
+    warn "  ⚠ 无 conntrack 且缺少 python3，无法自动启用 debug 日志；请在面板将日志级别设为 debug"
+    return 0
+  fi
+
+  info "=== 旁路网关：启用 dae debug 连接日志 ==="
+  if python3 - "$PORT" <<'PY'
+import json
+import sys
+import urllib.error
+import urllib.request
+
+port = sys.argv[1]
+base = f"http://127.0.0.1:{port}"
+try:
+    with urllib.request.urlopen(base + "/api/v1/bootstrap", timeout=5) as resp:
+        payload = json.load(resp)
+    state = payload.get("state") or {}
+    global_cfg = state.get("global") or {}
+    if global_cfg.get("logLevel") == "debug":
+        print("already_debug")
+        sys.exit(0)
+    global_cfg["logLevel"] = "debug"
+    state["global"] = global_cfg
+    body = json.dumps({"state": state, "apply": False}).encode()
+    req = urllib.request.Request(
+        base + "/api/v1/state",
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        result = json.load(resp)
+    if not result.get("ok"):
+        raise RuntimeError(result.get("error") or "保存日志级别失败")
+    print("updated")
+except (urllib.error.URLError, TimeoutError, ValueError, RuntimeError) as exc:
+    print(f"telemetry_error: {exc}", file=sys.stderr)
+    sys.exit(1)
+PY
+  then
+    if systemctl restart dae >/dev/null 2>&1; then
+      info "  ✓ 终端遥测已启用（日志级别 debug）"
+    else
+      warn "  ⚠ 日志级别已保存，但 dae 重启失败，请检查 systemctl status dae"
+    fi
+  else
+    warn "  ⚠ 自动启用失败，请在面板「系统与日志」将日志级别设为 debug"
+  fi
+}
+
 # ---------- 确保 dae 内核开机自启并运行 ----------
 enable_dae_core() {
+  ensure_dae_logfile
   systemctl enable dae >/dev/null 2>&1 || true
   if systemctl is-active --quiet dae; then
     info "  ✓ dae 内核运行中，已设为开机自启"
@@ -427,6 +518,7 @@ do_install_online() {
   rm -rf "$tmp"
 
   wait_bootstrap || true
+  ensure_client_telemetry
 
   info "=== 5/5 检查结果 ==="
   print_summary
@@ -484,6 +576,7 @@ SERVICEEOF
   esac
 
   wait_bootstrap || true
+  ensure_client_telemetry
 
   print_summary
 }
@@ -504,6 +597,7 @@ do_bootstrap() {
   cv=$(core_version)
   info "内核: ${cv:-未安装}"
   info "数据: $([ -s "$GEO_DIR/geoip.dat" ] && echo 'geoip.dat ✓' || echo 'geoip.dat ✗')  $([ -s "$GEO_DIR/geosite.dat" ] && echo 'geosite.dat ✓' || echo 'geosite.dat ✗')"
+  ensure_client_telemetry
 }
 
 # ---------- 状态 ----------
@@ -573,6 +667,8 @@ do_uninstall() {
   systemctl disable --now "$SVC" 2>/dev/null || true
   rm -f "/etc/systemd/system/${SVC}.service" "/lib/systemd/system/${SVC}.service"
   rm -f /usr/lib/systemd/system/${SVC}.service
+  rm -f /etc/systemd/system/dae.service.d/daed-logfile.conf
+  rmdir /etc/systemd/system/dae.service.d 2>/dev/null || true
   systemctl daemon-reload 2>/dev/null || true
   rm -f "$BIN"
 

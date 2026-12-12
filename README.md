@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.12**（2026-12-10）
+> 版本：**v1.0.13**（2026-12-12）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)（DaeStudio 下游构建，MIT，Go 单二进制，二进制名 `daed-next`）
@@ -337,3 +337,15 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 - 覆盖路径：在线 .deb 安装、本地 .deb / 二进制安装
 - 验证：`bash -n` / `shellcheck -S warning` 通过；56 实机已验证：v1.0.12 安装后 `dae`/`daed-next` 均 `enabled+active`，`stats.running=true`，Google 204、GitHub 200，升级只补 enable 未重启已有 dae
 - 回滚：`git checkout v1.0.11`
+
+**2026-12-12 v1.0.13（终端设备日志链路，跟进 daed-next v2.0.11）**
+
+- 背景：LXC/PVE 内核没有 `/proc/net/nf_conntrack`；daed-next 的客户端路由只读 dae 的 `--logfile`，而 systemd 安装分支的 dae 单元没有该参数，`info` 级别也不输出逐连接 `<->` 行，导致「终端设备」默认「仅看经由本机」为空。
+- `FALLBACK_VER`：`v2.0.10` → `v2.0.11`；`SCRIPT_VER`：`1.0.12` → `1.0.13`。
+- `ensure_dae_logfile()`：在 `/etc/systemd/system/dae.service.d/daed-logfile.conf` 写 drop-in，给 dae 增加：
+  `/var/log/dae/dae.log`、`--logfile-maxsize 30`、`--logfile-maxbackups 3`。
+  已有 `--logfile` 时跳过；参数名必须是 `--logfile-maxbackups`，写成 `--logfile-maxbacks` 会让 dae 以 unknown flag 反复启动失败。
+- `ensure_client_telemetry()`：在 `wait_bootstrap` 完成后调用；无 conntrack 时用面板 API `POST /api/v1/state` 的 `apply:false` 保存 `logLevel=debug`，再单独 `systemctl restart dae`。不用 `apply:true`（会等待 dae 重载，实测超时并回滚），也不在 `enable_dae_core` 里提前调用（此时内核/配置未就绪，返回 422）。
+- 卸载时清理 `/etc/systemd/system/dae.service.d/daed-logfile.conf`。
+- 验证：`bash -n` 通过；CT 105 全新建/升级安装、drop-in 缺失/参数错误、重启失败回滚均通过；50.3 原地热修后 `routeTelemetry=active`、默认「仅看经由本机」显示 5 台有真实流量的设备，`dae`/`daed-next` active 且 `NRestarts=0`。
+- 回滚：整体 `git checkout v1.0.12`；单项回滚：`FALLBACK_VER` 改回 `v2.0.10`，删除 `ensure_dae_logfile`/`ensure_client_telemetry` 及其调用，卸载项删除 drop-in 清理；主机侧删除 `/etc/systemd/system/dae.service.d/daed-logfile.conf` 并 `systemctl daemon-reload`，需要时把面板日志级别改回 `info`。
