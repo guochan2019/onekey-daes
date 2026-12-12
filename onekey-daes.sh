@@ -20,7 +20,7 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.15"
+SCRIPT_VER="1.0.16"
 REPO="guochan2019/daed-next"
 FALLBACK_VER="v2.0.13"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
@@ -238,9 +238,8 @@ check_config_compat() {
   if grep -qE '^[[:space:]]*include[[:space:]]*\{' "$CONF" 2>/dev/null; then
     warn "config.dae 使用了 include { }：DaeStudio 不支持，导入后会丢失"
   fi
-  if grep -qE '^[[:space:]]*api[[:space:]]*\{' "$CONF" 2>/dev/null; then
-    warn "config.dae 使用了 api { }：DaeStudio 不识别该块，导入后会丢失"
-  fi
+  # daed-next v2.0.12+ 会在渲染配置时自动写入 api { }（terminal native API），
+  # 这个块由 daed-next 管理，不是旧的未知配置；不要提示为兼容性问题。
   if grep -qE 'bandwidth_max_(tx|rx)|tls_fragment|pprof_port|bpf_conn_state_map_size|disable_thp|auto_sniff_punt|check_dns_tcp' "$CONF" 2>/dev/null; then
     warn "config.dae 使用了 DaeStudio 未建模的 global 字段"
     warn "  （bandwidth_max_tx/rx、tls_fragment*、pprof_port、bpf_conn_state_map_size、disable_thp、auto_sniff_punt、check_dns_tcp）"

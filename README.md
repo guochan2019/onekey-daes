@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.15**（2026-12-12）
+> 版本：**v1.0.16**（2026-12-12）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)（DaeStudio 下游构建，MIT，Go 单二进制，二进制名 `daed-next`）
@@ -373,3 +373,10 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 - 首次观察到某条 flow 时速率保持 0（避免把连接生命周期总量误报成瞬时速率），第二次采样开始出速率。
 - 验证：`bash -n`；daed-next 单测覆盖增量与速率；50.3 升级后 `activeConns`、`totalUpload`、`totalDownload` 有值，活跃下载时 `uploadBps/downloadBps` 非 0。
 - 回滚：整体 `git checkout v1.0.14`；单项回滚：`FALLBACK_VER` 改回 `v2.0.12`，主机重装 v2.0.12 即可恢复旧统计行为（速率可能恒 0）。
+
+**2026-12-12 v1.0.16（提示修正）**
+
+- `SCRIPT_VER`：`1.0.15` → `1.0.16`；`FALLBACK_VER` 保持 `v2.0.13`。
+- `check_config_compat()` 不再对 `api { }` 发出“DaeStudio 不识别、导入后会丢失”的警告：该块由 daed-next v2.0.12+ 渲染器自动生成并管理，属于正常配置。
+- 验证：`bash -n`；50.3 升级 v2.0.13 后不再出现该 WARN，`activeConns`/累计流量正常，活跃流出现非零 bps。
+- 回滚：`git checkout v1.0.15`。
