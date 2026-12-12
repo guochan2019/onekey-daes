@@ -1,6 +1,6 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.13**（2026-12-12）
+> 版本：**v1.0.14**（2026-12-12）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)（DaeStudio 下游构建，MIT，Go 单二进制，二进制名 `daed-next`）
@@ -347,5 +347,21 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
   已有 `--logfile` 时跳过；参数名必须是 `--logfile-maxbackups`，写成 `--logfile-maxbacks` 会让 dae 以 unknown flag 反复启动失败。
 - `ensure_client_telemetry()`：在 `wait_bootstrap` 完成后调用；无 conntrack 时用面板 API `POST /api/v1/state` 的 `apply:false` 保存 `logLevel=debug`，再单独 `systemctl restart dae`。不用 `apply:true`（会等待 dae 重载，实测超时并回滚），也不在 `enable_dae_core` 里提前调用（此时内核/配置未就绪，返回 422）。
 - 卸载时清理 `/etc/systemd/system/dae.service.d/daed-logfile.conf`。
-- 验证：`bash -n` 通过；CT 105 全新建/升级安装、drop-in 缺失/参数错误、重启失败回滚均通过；50.3 原地热修后 `routeTelemetry=active`、默认「仅看经由本机」显示 5 台有真实流量的设备，`dae`/`daed-next` active 且 `NRestarts=0`。
+- 验证：`bash -n` 通过；CT 105 全新建/升级安装、drop-in 缺失/参数错误、重启失败回滚均通过；50.3/56.3/58.3 三台均已用 v1.0.13 在线升级到 daed-next v2.0.11：50.3 `telemetry=active, routed=7`、56.3 `telemetry=active, routed=1`；58.3 升级成功但 `routed=0`（当前无 LAN 客户端流量，`waiting` 属正常）
 - 回滚：整体 `git checkout v1.0.12`；单项回滚：`FALLBACK_VER` 改回 `v2.0.10`，删除 `ensure_dae_logfile`/`ensure_client_telemetry` 及其调用，卸载项删除 drop-in 清理；主机侧删除 `/etc/systemd/system/dae.service.d/daed-logfile.conf` 并 `systemctl daemon-reload`，需要时把面板日志级别改回 `info`。
+
+**2026-12-12 v1.0.14（daed-next v2.0.12：每设备统计）**
+
+- `FALLBACK_VER`：`v2.0.11` → `v2.0.12`；`SCRIPT_VER`：`1.0.13` → `1.0.14`。
+- `ensure_client_telemetry()` 不再在 `logLevel` 已是 `debug` 时提前退出，而是始终用 `apply:false` POST 当前 state。这样 daed-next v2.0.12 会重新渲染 `config.dae`，写入：
+  ```dae
+  api {
+      enabled: true
+      listen: '127.0.0.1:9527'
+      allow_anonymous_loopback: true
+  }
+  ```
+- 仍随后单独 `systemctl restart dae`，不等待 panel 的 `apply:true` 重载。
+- 这解决旧配置已经存在、`logLevel` 已经是 `debug` 时升级到 v2.0.12 不会生成 native API block 的问题。
+- 验证：`bash -n`；CT 105 安装 v2.0.12 后 state POST 生成 API block，`127.0.0.1:9527` 监听成功；daed-next 单测覆盖 native API 解析与聚合。
+- 回滚：整体 `git checkout v1.0.13`；单项回滚：`FALLBACK_VER` 改回 `v2.0.11`，恢复 `ensure_client_telemetry()` 的 debug 早退分支；主机侧不需要单独删除 API block，daed-next 的旧渲染器不会生成它，但保留也无副作用。

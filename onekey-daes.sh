@@ -20,9 +20,9 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.13"
+SCRIPT_VER="1.0.14"
 REPO="guochan2019/daed-next"
-FALLBACK_VER="v2.0.11"          # GitHub API 不可用时的后备版本
+FALLBACK_VER="v2.0.12"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
 DATA_DIR="/etc/dae/daed-next"
 CONF="/etc/dae/config.dae"
@@ -409,10 +409,12 @@ try:
         payload = json.load(resp)
     state = payload.get("state") or {}
     global_cfg = state.get("global") or {}
-    if global_cfg.get("logLevel") == "debug":
-        print("already_debug")
-        sys.exit(0)
-    global_cfg["logLevel"] = "debug"
+    # Always persist the state: daed-next v2.0.12+ renders the loopback
+    # native API block from it. The old early return skipped this migration
+    # whenever logLevel was already debug.
+    level = (global_cfg.get("logLevel") or "").lower()
+    if level not in ("debug", "trace"):
+        global_cfg["logLevel"] = "debug"
     state["global"] = global_cfg
     body = json.dumps({"state": state, "apply": False}).encode()
     req = urllib.request.Request(
