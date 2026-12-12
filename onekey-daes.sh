@@ -20,7 +20,7 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.18"
+SCRIPT_VER="1.0.19"
 REPO="guochan2019/daed-next"
 FALLBACK_VER="v2.0.15"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
@@ -355,15 +355,20 @@ wait_bootstrap() {
 ensure_dae_logfile() {
   local dropin_dir="/etc/systemd/system/dae.service.d"
   local dropin="${dropin_dir}/daed-logfile.conf"
-  local unit
+  local unit exec_start
 
   unit=$(systemctl cat dae 2>/dev/null || true)
   [ -n "$unit" ] || return 0
+  # Use the effective command line, not systemctl cat: the main unit may still
+  # contain --disable-timestamp even when the drop-in already overrides it.
+  # Checking cat would rewrite the drop-in and restart dae on every run.
+  exec_start=$(systemctl show dae -p ExecStart --value 2>/dev/null || true)
+  [ -n "$exec_start" ] || exec_start="$unit"
 
-  if printf '%s\n' "$unit" | grep -q -- '--logfile'; then
+  if printf '%s\n' "$exec_start" | grep -q -- '--logfile'; then
     # Older versions wrote --disable-timestamp here, which makes every
     # connection log line time-less and leaves the panel's 最近连接时间 blank.
-    if printf '%s\n' "$unit" | grep -q -- '--disable-timestamp'; then
+    if printf '%s\n' "$exec_start" | grep -q -- '--disable-timestamp'; then
       mkdir -p "$dropin_dir" /var/log/dae
       cat > "$dropin" <<EOF
 [Service]

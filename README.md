@@ -1,9 +1,10 @@
 # onekey-daes — DaeStudio 一键安装脚本（项目记忆）
 
-> 版本：**v1.0.18**（2026-12-12）
+> 版本：**v1.0.19**（2026-12-12）
 > 仓库：https://github.com/guochan2019/onekey-daes
 > 脚本：`onekey-daes.sh`
 > 目标项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)（DaeStudio 下游构建，MIT，Go 单二进制，二进制名 `daed-next`）
+> 发布说明归档：**本项目记忆文件**（公开仓库不再放 `RELEASE-*.md`；`.gitignore` 已忽略该模式）
 > 定位：`daed` 已归档（2026-09-24，末版 v2.1.1）后的接替面板，直接管理 dae 内核。
 
 ## 一、为什么需要它
@@ -396,3 +397,11 @@ global 字段覆盖：dae v2.1.3 有 28 个，DaeStudio 仅 19 个。
 - daed-next 新建 unit 的 `--disable-timestamp` 同步移除；新日志行格式为 `[YYYY-MM-DD HH:MM:SS] DEBUG ...`，现有解析器可直接取时间。
 - 验证：CT 105 实测去掉 drop-in 参数后日志出现 `[2026-12-12 03:13:04]`；`[2026-12-04 15:00:07] DEBUG` 的解析测试通过。
 - 回滚：`git checkout v1.0.17`；主机恢复旧 drop-in 的 `--disable-timestamp` 并重启 dae，时间列会再次为空。
+
+**2026-12-12 v1.0.19（修复时间戳迁移的重复重启）**
+
+- `SCRIPT_VER`：`1.0.18` → `1.0.19`；`FALLBACK_VER` 保持 `v2.0.15`。
+- `ensure_dae_logfile()` 改用 `systemctl show dae -p ExecStart --value` 判断**生效的** ExecStart，而不是 `systemctl cat`。
+- 原因：主 unit 可能仍保留 `--disable-timestamp`，旧 drop-in 已覆盖它；`systemctl cat` 会同时显示主 unit，导致每次运行都误判并重写 drop-in/重启 dae。
+- 验证：CT 105 `systemctl cat` 仍显示主 unit 的 `--disable-timestamp`，但 `systemctl show` 的生效命令无该参数；新逻辑不会重复触发重启。
+- 回滚：`git checkout v1.0.18`。
