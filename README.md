@@ -3,7 +3,7 @@
 一个用于 Debian / PVE LXC 的 **DaeStudio（daed-next）一键安装、升级、状态检查与卸载脚本**。
 
 - 面板项目：[guochan2019/daed-next](https://github.com/guochan2019/daed-next)
-- 脚本版本：`1.0.20`
+- 脚本版本：`1.0.21`
 - 目标：在旁路网关 / LXC 环境中安装 `dae` 内核与 DaeStudio 面板，并处理常见兼容性问题。
 
 ## 快速开始
