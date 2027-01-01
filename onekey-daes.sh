@@ -20,9 +20,9 @@ trap 'echo -e "\033[0;31m[ERROR] 脚本执行失败，请检查:\033[0m
   - 磁盘空间是否充足" >&2' ERR
 
 # ---------- 配置 ----------
-SCRIPT_VER="1.0.25"
+SCRIPT_VER="1.0.26"
 REPO="guochan2019/daed-next"
-FALLBACK_VER="v2.2.1"          # GitHub API 不可用时的后备版本
+FALLBACK_VER="v2.3.0"          # GitHub API 不可用时的后备版本
 BIN="/usr/local/bin/daed-next"
 DATA_DIR="/etc/dae/daed-next"
 CONF="/etc/dae/config.dae"
@@ -235,7 +235,8 @@ check_config_compat() {
     warn "config.dae 存在跨行规则（如 dip( / domain( 分行书写）"
     warn "  DaeStudio 路由解析为逐行模式，导入前需压成单行，否则生成非法配置"
   fi
-  if grep -qE '^[[:space:]]*include[[:space:]]*\{' "$CONF" 2>/dev/null; then
+  if grep -qE '^[[:space:]]*include[[:space:]]*\{' "$CONF" 2>/dev/null \
+    && ! grep -qE 'daestudio-usage-(relay|full)\.dae' "$CONF" 2>/dev/null; then
     warn "config.dae 使用了 include { }：DaeStudio 不支持，导入后会丢失"
   fi
   # daed-next v2.0.12+ 会在渲染配置时自动写入 api { }（terminal native API），
@@ -307,6 +308,10 @@ backup_existing() {
   local items=()
   [ -d "$DATA_DIR" ] && items+=("dae/daed-next")
   [ -f "$CONF" ] && items+=("dae/config.dae")
+  local usage_file
+  for usage_file in /etc/dae/daestudio-usage-*.dae; do
+    [ -f "$usage_file" ] && items+=("dae/${usage_file##*/}")
+  done
   if [ ${#items[@]} -gt 0 ]; then
     info "=== 备份现有配置与面板数据 ==="
     tar -czf "$backup" -C /etc "${items[@]}" 2>/dev/null || true
